@@ -1,80 +1,88 @@
-ChatterNatter
-Overview
+# ChatterNatter
 
-ChatterNatter is a lightweight World of Warcraft chat addon focused on clean visuals, modern typography, and minimal CPU usage. ChatterNatter strips away clutter and gives you a sleek, performance-friendly chat experience with extensive customization options.
+A chat addon for World of Warcraft that cleans up the default chat UI and gives you control over how it looks and works. Open settings with `/cn` or `/chatternatter`.
 
-Features
-🎨 Visual Customization
+Works on Retail (including Patch 12.0 / The War Within) and Cataclysm Classic.
+
+---
+
+## Features
+
+### Chat
+
+**Copy Chat** - Adds a copy button to each chat frame. Opens a searchable window so you can grab text easily. Works safely in combat.
+
+**Timestamps** - Shows timestamps on messages. Format is configurable, default is `[HH:MM]`.
+
+**Player Name Colours** - Colours player names by class so you can tell who said what at a glance.
+
+**Channel Abbreviations** - Shortens channel names in the chat prefix. Fully customisable. Reapplies automatically after zone changes and when entering dungeons or raids.
+
+**Loot and Currency Prefixes** - Change how loot, gold, currency, reputation, and XP messages look.
+
+**Chat Tooltips** - Better tooltips when hovering over links in chat.
+
+**URL Detection** - Makes web links in chat clickable and copies them to your clipboard.
+
+**Keyword Highlighting** - Highlights words or phrases you care about. Optional sound alerts per keyword.
+
+**Sticky Channels** - Remembers the last channel you typed in.
+
+**Spam Filtering** - Block messages by keyword, throttle repeated messages, and hide channel join/leave noise.
+
+---
+
+### Sound Notifications
+
+Get sound alerts for whispers, name mentions, guild, party, and raid chat. Each one can be toggled on or off. There is an ignore-self option so your own messages do not trigger alerts.
+
+---
+
+### Appearance
+
+**Fonts** - Pick a font for chat messages and a separate one for chat tabs. Supports fonts from the addon Fonts folder and LibSharedMedia-3.0. Adjust size and style.
+
+**Background Opacity** - Make the chat background as transparent or solid as you like.
+
+**Line Spacing** - Add a bit of breathing room between messages.
+
+**Fading Messages** - Messages fade out after a time you set.
+
+**Tab Colours** - Give each chat tab its own colour.
+
+**Padding and Margin** - Tweak the space inside the chat frame.
+
+---
+
+### Windows and UI
+
+**Minimalist Mode** - Hides the default Blizzard chat decorations and replaces them with a clean in-frame tab bar. Optional glow on the active tab.
+
+**Resizable Windows** - Drag to resize frames. Lock them so they do not move accidentally. Reset layouts with `/cnresetwindows`.
+
+**Scroll Indicators** - Shows a marker when new messages have come in while you are scrolled up.
+
+**Scroll to Bottom Button** - Appears when you are scrolled up. Click it to jump to the latest messages.
+
+**Smooth Scrolling** - Animated scroll through chat history. Shift for fast, Ctrl for medium.
+
+**Tab Flashing** - Tabs flash when new messages arrive.
+
+---
+
+### Alt Names
+
+Links your alt characters to your main name in chat. Builds the list from your guild roster automatically, and you can edit it manually from the settings panel.
+
+---
+
+## Slash Commands
+
+| Command | Description |
+|---|---|
+| `/cn` | Open settings |
+
+---
 
 
-
-Choose from a variety of fonts with full control over size (8-36pt) and style
-Multiple font styles: OUTLINE, THICKOUTLINE, MONOCHROME, and more
-Adjustable chat background opacity (0-100%)
-Clean chat tabs — hidden until mouseover
-Move the chat input box to top or bottom
-💬 Chat Enhancement
-
-
-
-Channel tag styling options:
-Default (Blizzard style)
-Short (Abbreviated for a cleaner look)
-Normal (Full channel tags)
-Colour-coded channel tags
-Mouseover tooltips on links (items, spells, etc.)
-⏱️ Timestamp Options
-
-
-
-Toggle timestamps on/off
-Multiple time format options:
-24-hour (HH:MM)
-24-hour with seconds (HH:MM:SS)
-12-hour AM/PM (hh:mm AM/PM)
-12-hour with seconds (hh:mm:ss AM/PM)
-⚔️ Combat & Loot Enhancements
-
-
-
-Optional enhanced formatting for combat and loot messages
-Configure chat button panel visibility (Default/Minimal/Hidden)
-⚙️ Easy Configuration
-
-
-
-Modern in-game config panel
-No /reload needed for most settings
-Feature Comparison
-Feature	ChatterNatter	Others
-Performance	🟢 Ultra light	🔴 Medium–High
-Memory Usage	🟢 <300 KB	🔴 Up to 10 MB
-Chat Tab Fading	🟢 Minimal tabs	❌ Always visible
-Font Customization	🟢 Full control	🟡 Limited
-Background Opacity	🟢 Adjustable	❌ Fixed or none
-Config Panel	🟢 Modern UI	🟡 Mixed
-Chat Copy / History	🟢 Included	🟢 Included
-Class/Channel Colors	🟢 Optional	🟢 Yes
-Ace3 or Libraries?	❌ None	🔴 Heavy
-Addon Philosophy	💨 Minimal + Clean	⚙️ Feature-Heavy
-
-Why Use ChatterNatter?
-✅ Ultra low memory and CPU — no Ace libraries, no bloat
-✅ Designed for clean UI builds
-✅ 100% compatible with any layout or chat frame
-✅ Modern, intuitive settings panel
-Commands
-/cn or /chatternatter - Open the settings panel
-/rl - Reload UI shortcut
-Installation
-Download and extract to your WoW Interface/AddOns folder
-Restart World of Warcraft or reload your UI
-Type /cn to access the settings panel
-Alternatively, click the small gear icon in the top-right corner of your chat window
-
-Notes
-All settings are saved per character
-ChatterNatter is designed to be lightweight with minimal resource usage
-Compatible with the latest WoW patch
-
-ChatterNatter: Chat your way, the way you want it.
+Current version: 20.04.26.60
