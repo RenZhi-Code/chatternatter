@@ -1,11 +1,82 @@
-## Interface: 110105
+## Interface: 11508, 11507, 20505, 30405, 38000, 40402, 50503, 50502, 120001, 120005, 120000
 ## Title: ChatterNatter
 ## Notes: Clean, minimal chat styling with customization.
-## Author: Knutballs : EU-Ravencrest
-## Version: V19.05.2025:01
+## Author: RezZhi : EU-Ravencrest
+## Version: 20.04.26.60
 ## SavedVariables: ChatterNatter_Settings
+## SavedVariablesPerCharacter: ChatterNatterDB
+## SavedVariablesPerAccount: ChatterNatterGlobalDB
 ## BackdropTemplate: true
 
-ChatterNatter_Formatter.lua
+# Core system (load in order)
+Core\Init.lua
+Core\Database.lua
+Core\VersionCompat.lua
+Core\Constants.lua
+Core\CallbackRegistry.lua
+Core\AccountSettings.lua
+Core\MediaManager.lua
+Core\FrameUtils.lua
+Core\ChatFrameMonitor.lua
+Core\Events.lua
+Core\SafeText.lua
+Core\Skins.lua
+Core\MessageStorage.lua
+Core\ObjectPool.lua
+Core\Performance.lua
+Core\Dropdown.lua
+Core\SlashCommands.lua
+Core\Dialogs.lua
+Core\Profiles.lua
+Core\CommandHistory.lua
+Core\API.lua
+
+# Formatter / Config
+Config\ChatterNatter_Formatter.lua
+
+# Main addon file
 ChatterNatter.lua
-ChatterNatter_Config.lua
+
+# Config UI
+Config\ChatterNatter_Config.lua
+
+# Settings UI
+UI\Settings.lua
+UI\Tabs\ChatFeaturesTab.lua
+UI\Tabs\AppearanceTab.lua
+UI\Tabs\WindowsUITab.lua
+UI\Tabs\KeywordsTab.lua
+UI\Tabs\SettingsTab.lua
+
+# UI Customizers
+UI\AltNamesCustomizer.lua
+UI\ChannelAbbreviationCustomizer.lua
+UI\KeywordCustomizer.lua
+UI\LootCurrencyCustomizer.lua
+UI\SoundCustomizer.lua
+UI\TabColorsCustomizer.lua
+
+# Chat modules
+Modules\Chat\ChannelAbbreviations.lua
+Modules\Chat\CopyFeature.lua
+Modules\Chat\PlayerNameColors.lua
+Modules\Chat\Timestamps.lua
+
+# UI modules
+Modules\UI\FadingMessages.lua
+Modules\UI\LineSpacing.lua
+Modules\UI\ChatTooltips.lua
+
+# Advanced modules
+Modules\Advanced\ResizableWindows.lua
+Modules\Advanced\ChatFilters.lua
+Modules\Advanced\MinimalistMode.lua
+Modules\Advanced\AltNames.lua
+Modules\Advanced\KeywordHighlighting.lua
+Modules\Advanced\ScrollIndicators.lua
+Modules\Advanced\ScrollToBottom.lua
+Modules\Advanced\SmoothScrolling.lua
+Modules\Advanced\SoundNotifications.lua
+Modules\Advanced\StickyChannels.lua
+Modules\Advanced\TabAlerts.lua
+Modules\Advanced\URLDetection.lua
