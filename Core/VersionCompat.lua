@@ -14,12 +14,14 @@ wowTocVersion = tonumber(wowTocVersion) or 0
 -- Fallback heuristics are used only if WOW_PROJECT_ID is unavailable.
 local wowProject = _G.WOW_PROJECT_ID
 
--- Project IDs (from Chattynator)
+-- Project IDs
 local WOW_PROJECT_MAINLINE = _G.WOW_PROJECT_MAINLINE or 1
 local WOW_PROJECT_CLASSIC = _G.WOW_PROJECT_CLASSIC or 2
 local WOW_PROJECT_WRATH_CLASSIC = _G.WOW_PROJECT_WRATH_CLASSIC or 11
 local WOW_PROJECT_CATACLYSM_CLASSIC = _G.WOW_PROJECT_CATACLYSM_CLASSIC or 14
 local WOW_PROJECT_MISTS_CLASSIC = _G.WOW_PROJECT_MISTS_CLASSIC or 15
+-- WoW Forever (Patch 1.60.x, "Camelot"): classic-style game on the Midnight 12.x engine
+local WOW_PROJECT_CAMELOT = _G.WOW_PROJECT_CAMELOT or 18
 
 if not wowProject then
     -- Heuristic: Communities API exists only on Retail.
@@ -32,9 +34,14 @@ VersionCompat.IsClassic = (wowProject == WOW_PROJECT_CLASSIC)
 VersionCompat.IsWrath = (wowProject == WOW_PROJECT_WRATH_CLASSIC)
 VersionCompat.IsCata = (wowProject == WOW_PROJECT_CATACLYSM_CLASSIC)
 VersionCompat.IsMOP = (wowProject == WOW_PROJECT_MISTS_CLASSIC)
+VersionCompat.IsForever = (wowProject == WOW_PROJECT_CAMELOT)
+-- Modern (Midnight-engine) client: Retail or Forever. Use for engine/FrameXML behaviour,
+-- not for gameplay content.
+VersionCompat.IsModernClient = VersionCompat.IsRetail or VersionCompat.IsForever
 VersionCompat.TocVersion = wowTocVersion
 -- Patch 12.0 (Midnight): secret values and taint restrict addon code in chat message path
 VersionCompat.HasSecretValues = (type(issecretvalue) == "function") or (wowTocVersion >= 120000)
+    or VersionCompat.IsForever
 
 -- Feature detection
 local features = {}
@@ -49,32 +56,32 @@ function VersionCompat:DetectFeatures()
     features.hasFontStringPool = (CreateFontStringPool ~= nil)
     features.hasTexturePool = (CreateTexturePool ~= nil)
     features.hasFramePool = (CreateFramePool ~= nil)
-    
+
     -- Encoding utilities (Retail 8.0+)
     features.hasEncodingUtil = (C_EncodingUtil ~= nil)
-    
+
     -- Timer API (Retail 6.0+)
     features.hasCTimer = (C_Timer ~= nil)
-    
+
     -- Combat lockdown (all versions)
     features.hasInCombatLockdown = (InCombatLockdown ~= nil)
-    
+
     -- Secure call (all versions)
     features.hasSecureCall = (securecall ~= nil)
-    
+
     -- String split (all versions)
     features.hasStrSplit = (strsplit ~= nil)
-    
+
     -- Communities API (Retail only - Legion 7.0+)
     features.hasCClub = (C_Club ~= nil)
     features.hasClubStreamType = (Enum ~= nil and Enum.ClubStreamType ~= nil)
-    
+
     -- Validate C_Club methods exist before using
     if features.hasCClub then
         features.hasGetGuildClubId = (C_Club.GetGuildClubId ~= nil)
         features.hasGetStreams = (C_Club.GetStreams ~= nil)
     end
-    
+
     -- Chat frame message APIs (check availability)
     features.hasGetNumMessages = false
     features.hasGetMessageInfo = false
@@ -82,15 +89,14 @@ function VersionCompat:DetectFeatures()
         features.hasGetNumMessages = (ChatFrame1.GetNumMessages ~= nil)
         features.hasGetMessageInfo = (ChatFrame1.GetMessageInfo ~= nil)
     end
-    
+
     -- Chat window APIs (should be available in all versions)
     features.hasGetChatWindowMessages = (GetChatWindowMessages ~= nil)
-    
+
     -- Frame control functions (should be available in all versions)
     features.hasFCFFunctions = (FCF_OpenNewWindow ~= nil)
     features.hasHookSecureFunc = (hooksecurefunc ~= nil)
-    
-    -- Store for reference
+
     self.features = features
 end
 
@@ -100,13 +106,13 @@ function VersionCompat:CreateFallbacks()
         if not C_Timer then
             C_Timer = {}
         end
-        
+
         -- Simple timer implementation using OnUpdate
         local timers = {}
         local timerFrame = CreateFrame("Frame")
         timerFrame:Hide()
         local timerCounter = 0
-        
+
         timerFrame:SetScript("OnUpdate", function(self, elapsed)
             local currentTime = GetTime()
             for id, timer in pairs(timers) do
@@ -118,13 +124,12 @@ function VersionCompat:CreateFallbacks()
                     timers[id] = nil
                 end
             end
-            
-            -- Hide frame if no active timers
+
             if not next(timers) then
                 self:Hide()
             end
         end)
-        
+
         if not C_Timer.After then
             function C_Timer.After(delay, callback)
                 timerCounter = timerCounter + 1
@@ -139,11 +144,10 @@ function VersionCompat:CreateFallbacks()
                 return timer
             end
         end
-        
+
         if not C_Timer.NewTimer then
             function C_Timer.NewTimer(delay, callback)
                 local timer = C_Timer.After(delay, callback)
-                -- Add Cancel method for compatibility
                 if timer then
                     timer.Cancel = function(self)
                         if timers[self.id] then
@@ -155,7 +159,7 @@ function VersionCompat:CreateFallbacks()
             end
         end
     end
-    
+
     -- Fallback for CreateFontStringPool (Classic/Wrath)
     if not features.hasFontStringPool then
         function CreateFontStringPool(parent, layer, minSize, font)
@@ -166,7 +170,7 @@ function VersionCompat:CreateFallbacks()
                 minSize = minSize or 0,
                 font = font
             }
-            
+
             function pool:Acquire()
                 local fs = table.remove(self.pool)
                 if not fs then
@@ -177,7 +181,7 @@ function VersionCompat:CreateFallbacks()
                 end
                 return fs
             end
-            
+
             function pool:Release(fs)
                 if fs then
                     fs:Hide()
@@ -185,18 +189,18 @@ function VersionCompat:CreateFallbacks()
                     table.insert(self.pool, fs)
                 end
             end
-            
+
             function pool:ReleaseAll()
                 for _, fs in ipairs(self.pool) do
                     fs:Hide()
                     fs:SetText("")
                 end
             end
-            
+
             return pool
         end
     end
-    
+
     -- Fallback for CreateTexturePool (Classic/Wrath)
     if not features.hasTexturePool then
         function CreateTexturePool(parent, layer)
@@ -205,7 +209,7 @@ function VersionCompat:CreateFallbacks()
                 parent = parent,
                 layer = layer or "BACKGROUND"
             }
-            
+
             function pool:Acquire()
                 local tex = table.remove(self.pool)
                 if not tex then
@@ -213,7 +217,7 @@ function VersionCompat:CreateFallbacks()
                 end
                 return tex
             end
-            
+
             function pool:Release(tex)
                 if tex then
                     tex:Hide()
@@ -221,18 +225,18 @@ function VersionCompat:CreateFallbacks()
                     table.insert(self.pool, tex)
                 end
             end
-            
+
             function pool:ReleaseAll()
                 for _, tex in ipairs(self.pool) do
                     tex:Hide()
                     tex:SetTexture(nil)
                 end
             end
-            
+
             return pool
         end
     end
-    
+
     -- Fallback for CreateFramePool (Classic/Wrath)
     if not features.hasFramePool then
         function CreateFramePool(frameType, parent, template, resetterFunc, frameLevel)
@@ -244,7 +248,7 @@ function VersionCompat:CreateFallbacks()
                 resetterFunc = resetterFunc,
                 frameLevel = frameLevel
             }
-            
+
             function pool:Acquire()
                 local frame = table.remove(self.pool)
                 if not frame then
@@ -259,7 +263,7 @@ function VersionCompat:CreateFallbacks()
                 end
                 return frame
             end
-            
+
             function pool:Release(frame)
                 if frame then
                     frame:Hide()
@@ -269,7 +273,7 @@ function VersionCompat:CreateFallbacks()
                     table.insert(self.pool, frame)
                 end
             end
-            
+
             function pool:ReleaseAll()
                 for _, frame in ipairs(self.pool) do
                     frame:Hide()
@@ -278,39 +282,27 @@ function VersionCompat:CreateFallbacks()
                     end
                 end
             end
-            
+
             return pool
         end
     end
-    
-    -- Fallback for C_EncodingUtil (Classic/Wrath)
-    if not features.hasEncodingUtil then
-        C_EncodingUtil = {}
-        
-        function C_EncodingUtil.SerializeJSON(data)
-            return data
-        end
-        
-        function C_EncodingUtil.DeserializeJSON(data)
-            if type(data) == "table" then
-                return data
-            end
-            return {}
-        end
-    end
+
+    -- No C_EncodingUtil stand-in: ChatterNatter doesn't use it, and a fake
+    -- global one (with only two do-nothing functions) made other addons that
+    -- check "if C_EncodingUtil then" call functions that weren't there.
 end
 
--- Check if a feature is available
 function VersionCompat:HasFeature(featureName)
     return features[featureName] == true
 end
 
--- Get version string
 function VersionCompat:GetVersionString()
     local version = "Unknown"
-    
+
     if self.IsRetail then
         version = "Retail"
+    elseif self.IsForever then
+        version = "WoW Forever"
     elseif self.IsMOP then
         version = "Mists of Pandaria Classic"
     elseif self.IsCata then
@@ -320,9 +312,8 @@ function VersionCompat:GetVersionString()
     elseif self.IsClassic then
         version = "Classic"
     end
-    
+
     return version .. " (TOC: " .. self.TocVersion .. ")"
 end
 
--- Initialize on load
 VersionCompat:Initialize()

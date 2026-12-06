@@ -8,22 +8,9 @@ local CHECKBOX_X    = 10
 local ROW_HEIGHT    = 25
 local SECTION_GAP   = 20
 
-local function MakeScrollSection(parent)
-    local scrollFrame = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 0, 0)
-    scrollFrame:SetPoint("BOTTOMRIGHT", -20, 0)
+local MakeScrollSection = UI.MakeScrollSection
 
-    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
-    scrollChild:SetSize(scrollFrame:GetWidth() - 20, 1)
-    scrollFrame:SetScrollChild(scrollChild)
-    return scrollFrame, scrollChild
-end
-
-local function NewCheckbox(parent, label)
-    local cb = CreateFrame("CheckButton", nil, parent, "ChatConfigCheckButtonTemplate")
-    cb.Text:SetText(label)
-    return cb
-end
+local NewCheckbox = UI.NewCheckbox
 
 local function SectionTitle(parent, text, yOff)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -32,7 +19,7 @@ local function SectionTitle(parent, text, yOff)
     return fs
 end
 
---- CF: General — Copy, Timestamps, Colors, Tooltips, URL, Sticky
+-- CF: General - Copy, Timestamps, Colors, Tooltips, URL, Sticky
 function UI:CreateCF_General(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yOffset = -10
@@ -52,6 +39,14 @@ function UI:CreateCF_General(parent)
     end)
     yOffset = yOffset - ROW_HEIGHT
 
+    local copyStampCheck = NewCheckbox(scrollChild, "Include timestamps when copying")
+    copyStampCheck:SetPoint("TOPLEFT", CHECKBOX_X + 20, yOffset)
+    copyStampCheck:SetChecked(ChatterNatter:GetSetting("copyIncludeTimestamps") ~= false)
+    copyStampCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("copyIncludeTimestamps", self:GetChecked() and true or false)
+    end)
+    yOffset = yOffset - ROW_HEIGHT
+
     -- Timestamps
     local timestampCheck = NewCheckbox(scrollChild, "Show Timestamps")
     timestampCheck:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
@@ -60,6 +55,37 @@ function UI:CreateCF_General(parent)
         ChatterNatter:SetSetting("showTimestamps", self:GetChecked())
         if ChatterNatter.Timestamps and ChatterNatter.Timestamps.RefreshAll then
             ChatterNatter.Timestamps:RefreshAll()
+        end
+    end)
+    yOffset = yOffset - ROW_HEIGHT
+
+    -- Chat history
+    local historyCheck = NewCheckbox(scrollChild, "Restore chat history after /reload or login")
+    historyCheck:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
+    historyCheck:SetChecked(ChatterNatter:GetSetting("enablePerFrameHistory") ~= false)
+    historyCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("enablePerFrameHistory", self:GetChecked() and true or false)
+        if ChatterNatter.PerFrameHistory and ChatterNatter.PerFrameHistory.RefreshAll then
+            ChatterNatter.PerFrameHistory:RefreshAll()
+        end
+    end)
+    yOffset = yOffset - ROW_HEIGHT
+
+    local historyDimCheck = NewCheckbox(scrollChild, "Dim restored lines")
+    historyDimCheck:SetPoint("TOPLEFT", CHECKBOX_X + 20, yOffset)
+    historyDimCheck:SetChecked(ChatterNatter:GetSetting("perFrameHistoryDim") ~= false)
+    historyDimCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("perFrameHistoryDim", self:GetChecked() and true or false)
+    end)
+
+    local clearHistoryBtn = CreateFrame("Button", nil, scrollChild, "UIPanelButtonTemplate")
+    clearHistoryBtn:SetSize(150, 20)
+    clearHistoryBtn:SetPoint("LEFT", historyDimCheck.Text, "RIGHT", 16, 0)
+    clearHistoryBtn:SetText("Clear saved history")
+    clearHistoryBtn:SetScript("OnClick", function()
+        if ChatterNatter.PerFrameHistory and ChatterNatter.PerFrameHistory.Clear then
+            ChatterNatter.PerFrameHistory:Clear()
+            print("|cff00ff00ChatterNatter:|r Saved chat history cleared.")
         end
     end)
     yOffset = yOffset - ROW_HEIGHT
@@ -123,7 +149,7 @@ function UI:CreateCF_General(parent)
     self.settingsControls.enableStickyChannels = stickyCheck
 end
 
---- CF: Spam & Filters — spam keyword filter, throttle, system spam
+-- CF: Spam & Filters - spam keyword filter, throttle, system spam
 function UI:CreateCF_SpamFilters(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yOffset = -10
@@ -137,9 +163,7 @@ function UI:CreateCF_SpamFilters(parent)
     spamFilterCheck:SetChecked(ChatterNatter:GetSetting("enableSpamFilter"))
     spamFilterCheck:SetScript("OnClick", function(self)
         ChatterNatter:SetSetting("enableSpamFilter", self:GetChecked())
-        if ChatterNatter.ChatFilters and ChatterNatter.ChatFilters.RefreshAll then
-            ChatterNatter.ChatFilters:RefreshAll()
-        end
+        ChatterNatter.ChatFilters:RefreshAll()
     end)
 
     local editSpamKeywordsBtn = CreateFrame("Button", nil, scrollChild, "BackdropTemplate")
@@ -179,21 +203,16 @@ function UI:CreateCF_SpamFilters(parent)
     throttleCheck:SetChecked(ChatterNatter:GetSetting("enableThrottle"))
     throttleCheck:SetScript("OnClick", function(self)
         ChatterNatter:SetSetting("enableThrottle", self:GetChecked())
-        if ChatterNatter.ChatFilters and ChatterNatter.ChatFilters.RefreshAll then
-            ChatterNatter.ChatFilters:RefreshAll()
-        end
+        ChatterNatter.ChatFilters:RefreshAll()
     end)
     yOffset = yOffset - ROW_HEIGHT
 
-    -- Hide system spam
     local hideSystemSpamCheck = NewCheckbox(scrollChild, "Hide channel join/leave/notice spam")
     hideSystemSpamCheck:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
     hideSystemSpamCheck:SetChecked(ChatterNatter:GetSetting("hideSystemSpam"))
     hideSystemSpamCheck:SetScript("OnClick", function(self)
         ChatterNatter:SetSetting("hideSystemSpam", self:GetChecked())
-        if ChatterNatter.ChatFilters and ChatterNatter.ChatFilters.RefreshAll then
-            ChatterNatter.ChatFilters:RefreshAll()
-        end
+        ChatterNatter.ChatFilters:RefreshAll()
     end)
     yOffset = yOffset - ROW_HEIGHT
 
@@ -205,7 +224,7 @@ function UI:CreateCF_SpamFilters(parent)
     self.settingsControls.hideSystemSpam     = hideSystemSpamCheck
 end
 
---- CF: Advanced — Smooth Scrolling, Tab Flashing, Tab Color Change
+-- CF: Advanced - Smooth Scrolling, Tab Flashing, Tab Color Change
 function UI:CreateCF_Advanced(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yOffset = -10
@@ -225,34 +244,92 @@ function UI:CreateCF_Advanced(parent)
     end)
     yOffset = yOffset - ROW_HEIGHT
 
-    -- Tab Flashing
-    local tabFlashCheck = NewCheckbox(scrollChild, "Tab Flashing (on new messages)")
-    tabFlashCheck:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
-    tabFlashCheck:SetChecked(ChatterNatter:GetSetting("enableTabFlashing"))
-    tabFlashCheck:SetScript("OnClick", function(self)
-        ChatterNatter:SetSetting("enableTabFlashing", self:GetChecked())
-        if ChatterNatter.TabAlerts and ChatterNatter.TabAlerts.RefreshAll then
-            ChatterNatter.TabAlerts:RefreshAll()
-        end
-    end)
+    -- Tab flashing / colour change / whispers-only moved to Tabs > Tab Style.
+
+    -- Chat display extras
+    yOffset = yOffset - 10
+    SectionTitle(scrollChild, "Chat Display", yOffset)
     yOffset = yOffset - ROW_HEIGHT
 
-    -- Tab Color Change
-    local tabColorCheck = NewCheckbox(scrollChild, "Tab Color Change (highlight tabs with new messages)")
-    tabColorCheck:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
-    tabColorCheck:SetChecked(ChatterNatter:GetSetting("enableTabColorChange"))
-    tabColorCheck:SetScript("OnClick", function(self)
-        ChatterNatter:SetSetting("enableTabColorChange", self:GetChecked())
-        if ChatterNatter.TabAlerts and ChatterNatter.TabAlerts.RefreshAll then
-            ChatterNatter.TabAlerts:RefreshAll()
+    local function RedrawChat()
+        local engine = ChatterNatter.DisplayEngine
+        if engine and engine.QueueRebuildAll then engine:QueueRebuildAll() end
+    end
+
+    local secureClient = ChatterNatter.IsSecureChatClient and ChatterNatter:IsSecureChatClient()
+    local extraControls = {}
+
+    local function AddToggle(label, key, onChange)
+        local check = NewCheckbox(scrollChild, label)
+        check:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
+        check:SetChecked(ChatterNatter:GetSetting(key) ~= false and ChatterNatter:GetSetting(key) ~= nil)
+        check:SetScript("OnClick", function(self)
+            ChatterNatter:SetSetting(key, self:GetChecked() and true or false)
+            if onChange then onChange() end
+        end)
+        yOffset = yOffset - ROW_HEIGHT
+        extraControls[key] = check
+    end
+
+    AddToggle("Show sender level next to names", "showPlayerLevel", function()
+        if ChatterNatter.ChatExtras and ChatterNatter.ChatExtras.RefreshAll then
+            ChatterNatter.ChatExtras:RefreshAll()
         end
+        RedrawChat()
     end)
-    yOffset = yOffset - ROW_HEIGHT
+    AddToggle("Shorter wording: \"[Name]: hi\" instead of \"[Name] says: hi\"", "shortenChatText", RedrawChat)
+
+    -- New whispers in their own tab: Blizzard's own whisperMode setting.
+    -- Blizzard opens and manages the tab itself; we only change the setting.
+    do
+        local function GetCV(name)
+            if C_CVar and C_CVar.GetCVar then return C_CVar.GetCVar(name) end
+            return GetCVar and GetCVar(name)
+        end
+        local function SetCV(name, value)
+            if C_CVar and C_CVar.SetCVar then return pcall(C_CVar.SetCVar, name, value) end
+            if SetCVar then return pcall(SetCVar, name, value) end
+        end
+        local check = NewCheckbox(scrollChild, "Open new whispers in their own tab (Blizzard setting)")
+        check:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
+        local function Refresh()
+            local mode = GetCV("whisperMode")
+            check:SetChecked(mode ~= nil and mode ~= "inline")
+        end
+        Refresh()
+        check:SetScript("OnShow", Refresh)
+        check:SetScript("OnClick", function(self)
+            if InCombatLockdown and InCombatLockdown() then
+                print("|cff33ff99ChatterNatter:|r Can't change this in combat.")
+                Refresh()
+                return
+            end
+            local mode = self:GetChecked() and "popout" or "inline"
+            SetCV("whisperMode", mode)
+            SetCV("bnWhisperMode", mode)
+            Refresh()
+        end)
+        yOffset = yOffset - ROW_HEIGHT
+    end
+
+    AddToggle("Colour party/raid member names inside messages", "colorNamesInMessages", function()
+        if ChatterNatter.ChatExtras and ChatterNatter.ChatExtras.RefreshAll then
+            ChatterNatter.ChatExtras:RefreshAll()
+        end
+        RedrawChat()
+    end)
+
+    if secureClient then
+        AddToggle("ChatterNatter chat display (needed for abbreviations, timestamps, ...)", "useDisplayEngine", function()
+            if ChatterNatter.RefreshAll then pcall(ChatterNatter.RefreshAll, ChatterNatter) end
+        end)
+    end
 
     scrollChild:SetHeight(math.abs(yOffset) + 20)
 
     self.settingsControls = self.settingsControls or {}
+    for key, check in pairs(extraControls) do
+        self.settingsControls[key] = check
+    end
     self.settingsControls.enableSmoothScrolling = smoothScrollCheck
-    self.settingsControls.enableTabFlashing     = tabFlashCheck
-    self.settingsControls.enableTabColorChange  = tabColorCheck
 end

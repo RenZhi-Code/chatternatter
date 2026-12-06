@@ -4,16 +4,7 @@ local URLDetection = {}
 ChatterNatter:RegisterModule("URLDetection", URLDetection)
 
 local function IsInCombat()
-    if ChatterNatter and ChatterNatter.Performance and ChatterNatter.Performance.IsInCombatLockdown then
-        return ChatterNatter.Performance:IsInCombatLockdown()
-    end
-    if InCombatLockdown then
-        return InCombatLockdown()
-    end
-    if UnitAffectingCombat then
-        return UnitAffectingCombat("player") or false
-    end
-    return false
+    return ChatterNatter.Performance:IsInCombatLockdown()
 end
 
 -- URL patterns for detection
@@ -35,66 +26,52 @@ function URLDetection:Initialize()
     self:RefreshAll()
 end
 
+function URLDetection:CreateClickableURL(url)
+    return "|cff00ccff|Hurl:" .. url .. "|h[" .. url .. "]|h|r"
+end
+
+-- Match only the original plain text. Running gsub repeatedly on generated
+-- links could match www/Discord/email text inside a link just inserted above.
+local function ProcessPlain(self, text)
+    if not text:find(".", 1, true) then return text end
+    local parts, position = nil, 1
+    while position <= #text do
+        local first, last
+        for _, pattern in ipairs(URL_PATTERNS) do
+            local s, e = text:find(pattern, position)
+            if s and (not first or s < first) then
+                first, last = s, e
+            end
+        end
+        if not first then break end
+        parts = parts or {}
+        parts[#parts + 1] = text:sub(position, first - 1)
+        parts[#parts + 1] = self:CreateClickableURL(text:sub(first, last))
+        position = last + 1
+    end
+    if not parts then return text end
+    parts[#parts + 1] = text:sub(position)
+    return table.concat(parts)
+end
+
 function URLDetection:ProcessURLs(text)
     if not text then return text end
-    if ChatterNatter and ChatterNatter.SafeText and ChatterNatter.SafeText.ToString then
-        local safe = ChatterNatter.SafeText:ToString(text)
-        if not safe then
-            return text
-        end
-        text = safe
+    local safe = ChatterNatter.SafeText:ToString(text)
+    if not safe then return text end
+    text = safe
+    if not text:find(".", 1, true) then return text end
+    if not text:find("|H", 1, true) then return ProcessPlain(self, text) end
+
+    local parts, position = {}, 1
+    -- Link labels need not be bracketed (player/channel links, for example).
+    for first, after in text:gmatch("()|H[^|]+|h.-|h()") do
+        parts[#parts + 1] = ProcessPlain(self, text:sub(position, first - 1))
+        parts[#parts + 1] = text:sub(first, after - 1)
+        position = after
     end
-
-    -- Don't process if the text contains WoW hyperlinks (item, achievement, spell, etc.)
-    if text:find("|H") then
-        -- Text contains WoW hyperlinks, only process URLs outside of hyperlinks
-        local result = ""
-        local lastPos = 1
-
-        -- Find all WoW hyperlinks and preserve them
-        for hyperlinkStart, hyperlinkEnd in text:gmatch("()|H[^|]+|h%[.-%]|h()") do
-            -- Process text before the hyperlink
-            local beforeHyperlink = text:sub(lastPos, hyperlinkStart - 1)
-            for _, pattern in ipairs(URL_PATTERNS) do
-                beforeHyperlink = beforeHyperlink:gsub(pattern, function(url)
-                    return self:CreateClickableURL(url)
-                end)
-            end
-            result = result .. beforeHyperlink
-
-            -- Add the hyperlink unchanged
-            result = result .. text:sub(hyperlinkStart, hyperlinkEnd - 1)
-            lastPos = hyperlinkEnd
-        end
-
-        -- Process remaining text after last hyperlink
-        local remaining = text:sub(lastPos)
-        for _, pattern in ipairs(URL_PATTERNS) do
-            remaining = remaining:gsub(pattern, function(url)
-                return self:CreateClickableURL(url)
-            end)
-        end
-        result = result .. remaining
-
-        return result
-    else
-        -- No WoW hyperlinks, process normally
-        local processedText = text
-        for _, pattern in ipairs(URL_PATTERNS) do
-            processedText = processedText:gsub(pattern, function(url)
-                return self:CreateClickableURL(url)
-            end)
-        end
-        return processedText
-    end
+    parts[#parts + 1] = ProcessPlain(self, text:sub(position))
+    return table.concat(parts)
 end
-
-function URLDetection:CreateClickableURL(url)
-    -- Create a clickable link with color and underline
-    local coloredURL = "|cff00ccff|Hurl:" .. url .. "|h[" .. url .. "]|h|r"
-    return coloredURL
-end
-
 -- Hook hyperlink clicking properly
 local function HookSetItemRef()
     -- Hook the SetItemRef function instead of overriding it
@@ -140,7 +117,6 @@ function URLDetection:HandleURLClick(url)
     end
 end
 
--- Create static popup for URL handling
 StaticPopupDialogs["CHATTERNATTER_URL_POPUP"] = {
     text = "",
     button1 = "Close",
@@ -157,7 +133,6 @@ StaticPopupDialogs["CHATTERNATTER_URL_POPUP"] = {
 
 function URLDetection:RefreshAll()
     if ChatterNatter:GetSetting("enableURLDetection") then
-        -- Register with central AddMessage processor system
         ChatterNatter:RegisterAddMessageProcessor("URLDetection", function(text)
             if ChatterNatter:GetSetting("enableURLDetection") then
                 return URLDetection:ProcessURLs(text)

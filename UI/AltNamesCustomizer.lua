@@ -19,111 +19,18 @@ function Customizer:InitializeDatabase()
     end
 end
 
---- Create a row for an alt mapping
-local function CreateAltRow(parent, altName, yOffset, onUpdate, onDelete)
-    local row = CreateFrame("Frame", nil, parent)
-    row:SetHeight(30)
-    row:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, yOffset)
-    row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, yOffset)
-
-    local mainName = ChatterNatterDB.customAltMappings[altName]
-    if not mainName then return row end
-
-    -- Alt name label
-    local altLabel = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    altLabel:SetPoint("LEFT", row, "LEFT", 0, 0)
-    altLabel:SetText(altName)
-    altLabel:SetWidth(150)
-    altLabel:SetJustifyH("LEFT")
-
-    -- Arrow
-    local arrow = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    arrow:SetPoint("LEFT", altLabel, "RIGHT", 10, 0)
-    arrow:SetText("->")
-
-    -- Main name label
-    local mainLabel = row:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    mainLabel:SetPoint("LEFT", arrow, "RIGHT", 10, 0)
-    mainLabel:SetText("|cff00ff00" .. mainName .. "|r")
-    mainLabel:SetWidth(150)
-    mainLabel:SetJustifyH("LEFT")
-
-    -- Edit main name button
-    local editBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
-    editBtn:SetPoint("LEFT", mainLabel, "RIGHT", 10, 0)
-    editBtn:SetSize(60, 22)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(editBtn)
-    end
-    local editBtnText = editBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    editBtnText:SetPoint("CENTER")
-    editBtnText:SetText("Edit")
-    editBtn:SetScript("OnClick", function()
-        -- Create edit popup
-        StaticPopupDialogs["CHATTERNATTER_EDIT_ALT"] = {
-            text = "Edit main name for |cffffcc00" .. altName .. "|r:",
-            button1 = "Save",
-            button2 = "Cancel",
-            hasEditBox = true,
-            editBoxWidth = 200,
-            OnShow = function(self)
-                -- Edit box might not be ready immediately, use a small delay
-                C_Timer.After(0.01, function()
-                    local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
-                    if editBox then
-                        editBox:SetText(mainName)
-                        editBox:HighlightText()
-                    end
-                end)
-            end,
-            OnAccept = function(self)
-                local editBox = self.editBox or _G[self:GetName() .. "EditBox"]
-                if editBox then
-                    local newMain = editBox:GetText()
-                    if newMain and newMain ~= "" then
-                        ChatterNatterDB.customAltMappings[altName] = newMain
-                        mainLabel:SetText("|cff00ff00" .. newMain .. "|r")
-                        if onUpdate then onUpdate() end
-                    end
-                end
-            end,
-            timeout = 0,
-            whileDead = true,
-            hideOnEscape = true,
-            preferredIndex = 3,
-        }
-        StaticPopup_Show("CHATTERNATTER_EDIT_ALT")
-    end)
-
-    -- Delete button
-    local deleteBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
-    deleteBtn:SetPoint("LEFT", editBtn, "RIGHT", 5, 0)
-    deleteBtn:SetSize(60, 22)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(deleteBtn)
-    end
-    local deleteBtnText = deleteBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    deleteBtnText:SetPoint("CENTER")
-    deleteBtnText:SetText("Delete")
-    deleteBtn:SetScript("OnClick", function()
-        if onDelete then onDelete(altName) end
-    end)
-
-    return row
-end
-
 -- Flag to prevent multiple simultaneous rebuilds
 local isRebuilding = false
 local rebuildTimer = nil
 
---- Rebuild alt list - shows both custom and guild-scanned mappings
+-- Rebuild alt list - shows both custom and guild-scanned mappings
 local function RebuildAltList(frame, onUpdate)
     -- Prevent multiple simultaneous rebuilds
     if isRebuilding then
         return
     end
     isRebuilding = true
-    
+
     -- Clear any pending rebuild timer
     if rebuildTimer then
         rebuildTimer:Cancel()
@@ -141,7 +48,7 @@ local function RebuildAltList(frame, onUpdate)
         end
     end
     altRows = {}
-    
+
     -- Clear empty state text if it exists
     if emptyStateText then
         emptyStateText:Hide()
@@ -149,7 +56,6 @@ local function RebuildAltList(frame, onUpdate)
         emptyStateText = nil
     end
 
-    -- Get scanned alt mappings from guild
     local scannedMappings = {}
     if ChatterNatter.AltNames and ChatterNatter.AltNames.altMappings then
         -- Copy the mappings to ensure we have the data
@@ -160,12 +66,11 @@ local function RebuildAltList(frame, onUpdate)
         end
     end
 
-    -- Get custom mappings
     local customMappings = {}
     if ChatterNatterDB and ChatterNatterDB.customAltMappings then
         customMappings = ChatterNatterDB.customAltMappings
     end
-    
+
     -- Count mappings for sizing/debug
     local scannedCount = 0
     for _ in pairs(scannedMappings) do scannedCount = scannedCount + 1 end
@@ -183,7 +88,6 @@ local function RebuildAltList(frame, onUpdate)
         mappingSource[alt] = "guild"
     end
 
-    -- Add/override with custom mappings
     for alt, main in pairs(customMappings) do
         allMappings[alt] = main
         mappingSource[alt] = "custom"
@@ -220,40 +124,38 @@ local function RebuildAltList(frame, onUpdate)
     end
     table.sort(sortedAlts)
 
-    -- Create rows for all mappings
     if not scrollChild then
         DebugPrint("ERROR: scrollChild is nil, cannot create rows!")
         return -- Can't create rows without scrollChild
     end
-    
-    -- Ensure scrollChild is valid and visible
+
     if not scrollChild:IsShown() then
         scrollChild:Show()
     end
-    
+
     local yOffset = -5
     local rowsCreated = 0
     for _, altName in ipairs(sortedAlts) do
         local mainName = allMappings[altName]
         if mainName then
             local source = mappingSource[altName] or "unknown"
-            
+
             -- Only show Edit/Delete buttons for custom mappings
             local showEditDelete = (source == "custom")
-            
+
             -- Create row directly with scrollChild as parent
             local row = CreateFrame("Frame", nil, scrollChild)
             row:SetHeight(30)
             row:Show() -- Ensure row is visible
-            
+
             -- Set points - parent is already set via CreateFrame
             -- Use TOPLEFT as anchor point with negative yOffset for downward positioning
             row:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 10, yOffset)
             row:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", -10, yOffset)
-            
+
             -- Ensure row is actually visible and has proper frame level
             row:SetFrameLevel(scrollChild:GetFrameLevel() + 1)
-            
+
             -- Verify parent was set correctly
             local parent = row:GetParent()
             if not parent or parent ~= scrollChild then
@@ -298,14 +200,13 @@ local function RebuildAltList(frame, onUpdate)
                 deleteBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
                 deleteBtn:SetPoint("RIGHT", row, "RIGHT", -10, 0)
                 deleteBtn:SetSize(60, 22)
-                if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-                    ChatterNatter.UI:StyleSidebarButton(deleteBtn)
-                end
+                ChatterNatter.UI:StyleSidebarButton(deleteBtn)
                 local deleteBtnText = deleteBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 deleteBtnText:SetPoint("CENTER")
                 deleteBtnText:SetText("Delete")
                 deleteBtn:SetScript("OnClick", function()
                     ChatterNatterDB.customAltMappings[altName] = nil
+                    ChatterNatter.AltNames:LoadCustomMappings()
                     RebuildAltList(frame, onUpdate)
                     if onUpdate then onUpdate() end
                 end)
@@ -316,9 +217,7 @@ local function RebuildAltList(frame, onUpdate)
                 local editBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
                 editBtn:SetPoint("RIGHT", deleteBtn, "LEFT", -5, 0)
                 editBtn:SetSize(60, 22)
-                if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-                    ChatterNatter.UI:StyleSidebarButton(editBtn)
-                end
+                ChatterNatter.UI:StyleSidebarButton(editBtn)
                 local editBtnText = editBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 editBtnText:SetPoint("CENTER")
                 editBtnText:SetText("Edit")
@@ -345,6 +244,7 @@ local function RebuildAltList(frame, onUpdate)
                                 local newMain = editBox:GetText()
                                 if newMain and newMain ~= "" then
                                     ChatterNatterDB.customAltMappings[altName] = newMain
+                                    ChatterNatter.AltNames:LoadCustomMappings()
                                     RebuildAltList(frame, onUpdate)
                                     if onUpdate then onUpdate() end
                                 end
@@ -361,24 +261,22 @@ local function RebuildAltList(frame, onUpdate)
 
             -- Store row reference and ensure parent is set
             row:SetParent(scrollChild) -- Force set parent again before storing
-            
-            -- Ensure row is visible
+
             row:Show()
-            
-            -- Ensure all labels are visible
+
             altLabel:Show()
             arrow:Show()
             mainLabel:Show()
             sourceText:Show()
-            
+
             table.insert(altRows, row)
             rowsCreated = rowsCreated + 1
-            
+
             yOffset = yOffset - 35
         end
     end
     DebugPrint("Created rows:", rowsCreated, "expected:", count)
-    
+
     -- Ensure scrollChild is properly sized and the scroll frame updates its range.
     if scrollChild and count > 0 then
         local newHeight = math.max(count * 35 + 10, 50)
@@ -392,12 +290,12 @@ local function RebuildAltList(frame, onUpdate)
     elseif not scrollChild then
         DebugPrint("ERROR: scrollChild is nil after creating rows!")
     end
-    
+
     -- Reset rebuild flag to allow future rebuilds
     isRebuilding = false
 end
 
---- Show the customizer window
+-- Show the customizer window
 function Customizer:Show(frame)
     self:InitializeDatabase()
 
@@ -453,34 +351,34 @@ function Customizer:Show(frame)
 
     -- Alt name input
     local altLabel = addFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    altLabel:SetPoint("TOPLEFT", addFrame, "TOPLEFT", 10, -10)
+    altLabel:SetPoint("TOPLEFT", addFrame, "TOPLEFT", 12, -10)
     altLabel:SetText("Alt Name:")
 
+    -- InputBoxTemplate art reaches ~5px left of the box, so inputs sit 5px in.
     local altInput = CreateFrame("EditBox", nil, addFrame, "InputBoxTemplate")
-    altInput:SetPoint("TOPLEFT", altLabel, "BOTTOMLEFT", 0, -5)
+    altInput:SetPoint("TOPLEFT", altLabel, "BOTTOMLEFT", 5, -5)
     altInput:SetSize(150, 20)
     altInput:SetAutoFocus(false)
     altInput:SetMaxLetters(12)
 
     -- Main name input
     local mainLabel = addFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    mainLabel:SetPoint("TOPLEFT", addFrame, "TOPLEFT", 10, -10)
-    mainLabel:SetPoint("LEFT", altLabel, "RIGHT", 120, 0)
+    -- One anchor only: a second LEFT anchor fought the TOPLEFT one and
+    -- stacked this label (and its input) on top of the Alt Name ones.
+    mainLabel:SetPoint("TOPLEFT", addFrame, "TOPLEFT", 192, -10)
     mainLabel:SetText("Main Name:")
 
     local mainInput = CreateFrame("EditBox", nil, addFrame, "InputBoxTemplate")
-    mainInput:SetPoint("TOPLEFT", mainLabel, "BOTTOMLEFT", 0, -5)
+    mainInput:SetPoint("TOPLEFT", mainLabel, "BOTTOMLEFT", 5, -5)
     mainInput:SetSize(150, 20)
     mainInput:SetAutoFocus(false)
     mainInput:SetMaxLetters(12)
 
     -- Add button - position below inputs to avoid horizontal crowding
     local addBtn = CreateFrame("Button", nil, addFrame, "BackdropTemplate")
-    addBtn:SetPoint("TOPLEFT", altInput, "BOTTOMLEFT", 0, -8)
+    addBtn:SetPoint("TOPLEFT", altInput, "BOTTOMLEFT", -5, -8)
     addBtn:SetSize(100, 25)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(addBtn)
-    end
+    ChatterNatter.UI:StyleSidebarButton(addBtn)
     local addBtnText = addBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     addBtnText:SetPoint("CENTER")
     addBtnText:SetText("Add Alt")
@@ -494,6 +392,7 @@ function Customizer:Show(frame)
             mainName = mainName:gsub("^%l", string.upper) -- Capitalize first letter
 
             ChatterNatterDB.customAltMappings[altName] = mainName
+            ChatterNatter.AltNames:LoadCustomMappings()
             altInput:SetText("")
             mainInput:SetText("")
             RebuildAltList(frame, nil)
@@ -519,9 +418,7 @@ function Customizer:Show(frame)
     local scanBtn = CreateFrame("Button", nil, addFrame, "BackdropTemplate")
     scanBtn:SetPoint("LEFT", addBtn, "RIGHT", 10, 0)
     scanBtn:SetSize(110, 25)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(scanBtn)
-    end
+    ChatterNatter.UI:StyleSidebarButton(scanBtn)
     local scanBtnText = scanBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     scanBtnText:SetPoint("CENTER")
     scanBtnText:SetText("Scan Guild")
@@ -629,14 +526,13 @@ function Customizer:Show(frame)
     local clearAllBtn = CreateFrame("Button", nil, frame, "BackdropTemplate")
     clearAllBtn:SetPoint("BOTTOM", frame, "BOTTOM", 0, 10)
     clearAllBtn:SetSize(120, 25)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(clearAllBtn)
-    end
+    ChatterNatter.UI:StyleSidebarButton(clearAllBtn)
     local clearAllBtnText = clearAllBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     clearAllBtnText:SetPoint("CENTER")
     clearAllBtnText:SetText("Clear All")
     clearAllBtn:SetScript("OnClick", function()
         ChatterNatterDB.customAltMappings = {}
+        ChatterNatter.AltNames:LoadCustomMappings()
         RebuildAltList(frame, nil)
     end)
 
@@ -688,7 +584,7 @@ function Customizer:Show(frame)
             end
         end
     end
-    
+
     -- Initial alt list build (immediate, will update again after scan)
     -- Use a small delay to ensure scrollChild is fully set up
     -- Cancel any existing timer first

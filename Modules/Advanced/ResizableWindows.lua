@@ -1,7 +1,6 @@
 local addonName, ChatterNatter = ...
 
---- Resizable Chat Windows Module
--- Adds resize handles to chat windows
+-- Resizable Chat Windows Module
 -- Allows players to resize and reposition chat frames
 local ResizableWindows = {}
 ChatterNatter:RegisterModule("ResizableWindows", ResizableWindows)
@@ -34,9 +33,9 @@ function ResizableWindows:Initialize()
     end
 end
 
---- Make a chat frame resizable
+-- Make a chat frame resizable
 function ResizableWindows:MakeChatFrameResizable(chatFrame, frameIndex)
-    if not chatFrame or chatFrame.ChatterNatter_Resizable then
+    if not chatFrame or ChatterNatter.GetMark(chatFrame, "ChatterNatter_Resizable") then
         return -- Already made resizable
     end
 
@@ -48,7 +47,7 @@ function ResizableWindows:MakeChatFrameResizable(chatFrame, frameIndex)
     end
 
     -- Mark as resizable
-    chatFrame.ChatterNatter_Resizable = true
+    ChatterNatter.SetMark(chatFrame, "ChatterNatter_Resizable", true)
 
     -- Make the frame movable and resizable
     chatFrame:SetMovable(true)
@@ -63,7 +62,6 @@ function ResizableWindows:MakeChatFrameResizable(chatFrame, frameIndex)
     resizeButton:EnableMouse(true)
     resizeButton:RegisterForDrag("LeftButton")
 
-    -- Create visual indicator for resize handle
     local texture = resizeButton:CreateTexture(nil, "BACKGROUND")
     texture:SetAllPoints()
     texture:SetColorTexture(0.5, 0.5, 0.5, 0.5)
@@ -78,8 +76,12 @@ function ResizableWindows:MakeChatFrameResizable(chatFrame, frameIndex)
         self:SaveChatFrameSize(chatFrame, frameIndex)
     end)
 
-    -- Make title bar draggable for moving
-    if not chatFrame.ChatterNatter_DragHandle then
+    -- Make title bar draggable for moving.
+    -- Retail/Forever: NOT done - it replaces Blizzard's own tab drag scripts
+    -- (drag to undock/reorder), which breaks the secure dock and whisper
+    -- windows. Blizzard's tab drag already moves windows there.
+    local secureClient = ChatterNatter.IsSecureChatClient and ChatterNatter:IsSecureChatClient()
+    if not secureClient and not ChatterNatter.GetMark(chatFrame, "ChatterNatter_DragHandle") then
         -- Use the chat tab as drag handle
         local tab = _G["ChatFrame" .. frameIndex .. "Tab"]
         if tab then
@@ -95,27 +97,42 @@ function ResizableWindows:MakeChatFrameResizable(chatFrame, frameIndex)
             end)
 
             tab:RegisterForDrag("LeftButton")
-            chatFrame.ChatterNatter_DragHandle = tab
+            ChatterNatter.SetMark(chatFrame, "ChatterNatter_DragHandle", tab)
         end
     end
 
-    -- Store widget reference
     resizeWidgets[frameIndex] = resizeButton
 
     -- Load saved size and position
     self:LoadChatFrameLayout(chatFrame, frameIndex)
 
-    -- Show/hide based on lock setting
     self:UpdateResizeWidgetVisibility()
 end
 
---- Save chat frame size to settings
+-- Persist the frame's layout in Blizzard's own chat-window store.
+-- Blizzard restores chat window position/size itself on login
+-- (FCF_RestorePositionAndDimensions). If we only save to our own DB,
+-- Blizzard puts the OLD layout back and the user's change is lost.
+local IsSecureClient = ChatterNatter.IsSecureClient
+
+local function SaveToBlizzard(chatFrame)
+    -- Retail/Forever: FCF_* calls from addon code taint the dock, and the
+    -- size there is owned by Edit Mode anyway (see ReapplySecureSize).
+    if IsSecureClient() then return false end
+    if FCF_SavePositionAndDimensions then
+        pcall(FCF_SavePositionAndDimensions, chatFrame)
+        return true
+    end
+    return false
+end
+
+-- Save chat frame size to settings
 function ResizableWindows:SaveChatFrameSize(chatFrame, frameIndex)
     if not chatFrame then return end
+    SaveToBlizzard(chatFrame)
 
     local width, height = chatFrame:GetSize()
 
-    -- Initialize storage if needed
     if not ChatterNatterDB.chatFrameLayouts then
         ChatterNatterDB.chatFrameLayouts = {}
     end
@@ -128,13 +145,13 @@ function ResizableWindows:SaveChatFrameSize(chatFrame, frameIndex)
     ChatterNatterDB.chatFrameLayouts[frameIndex].height = height
 end
 
---- Save chat frame position to settings
+-- Save chat frame position to settings
 function ResizableWindows:SaveChatFramePosition(chatFrame, frameIndex)
     if not chatFrame then return end
+    SaveToBlizzard(chatFrame)
 
     local point, relativeTo, relativePoint, xOffset, yOffset = chatFrame:GetPoint(1)
 
-    -- Initialize storage if needed
     if not ChatterNatterDB.chatFrameLayouts then
         ChatterNatterDB.chatFrameLayouts = {}
     end
@@ -150,9 +167,26 @@ function ResizableWindows:SaveChatFramePosition(chatFrame, frameIndex)
     ChatterNatterDB.chatFrameLayouts[frameIndex].yOffset = yOffset
 end
 
---- Load saved chat frame layout
+-- Load saved chat frame layout
 function ResizableWindows:LoadChatFrameLayout(chatFrame, frameIndex)
     if not chatFrame or not ChatterNatterDB.chatFrameLayouts or not ChatterNatterDB.chatFrameLayouts[frameIndex] then
+        return
+    end
+
+    -- Retail/Forever: ChatFrame1 is an Edit Mode window. Edit Mode applies
+    -- the layout's width/height on every load, after us, which undid the
+    -- handle's size. Re-apply only our saved SIZE once Edit Mode is done;
+    -- position stays with Blizzard (tab drag / Edit Mode).
+    if IsSecureClient() then
+        self:WatchSecureSize(chatFrame, frameIndex)
+        return
+    end
+
+    -- Classic: Blizzard owns the layout when it can save it: it restores
+    -- position and size on login. Re-applying our copy here would overwrite
+    -- a newer Blizzard layout with a stale one. Our copy is only a fallback
+    -- for clients without it.
+    if FCF_SavePositionAndDimensions then
         return
     end
 
@@ -177,7 +211,44 @@ function ResizableWindows:LoadChatFrameLayout(chatFrame, frameIndex)
     end
 end
 
---- Update visibility of resize widgets based on lock setting
+-- Retail/Forever: put the handle's saved size back after Edit Mode
+-- applies its layout (login, reload, layout switch, UI scale change).
+function ResizableWindows:ReapplySecureSize(chatFrame, frameIndex)
+    local layouts = ChatterNatterDB and ChatterNatterDB.chatFrameLayouts
+    local layout = layouts and layouts[frameIndex]
+    if not layout or not layout.width or not layout.height then return end
+    -- Don't fight Edit Mode while the user is editing in it.
+    if EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive
+        and EditModeManagerFrame:IsEditModeActive() then
+        return
+    end
+    local w, h = chatFrame:GetSize()
+    if math.abs((w or 0) - layout.width) > 0.5 or math.abs((h or 0) - layout.height) > 0.5 then
+        chatFrame:SetSize(layout.width, layout.height)
+    end
+end
+
+function ResizableWindows:WatchSecureSize(chatFrame, frameIndex)
+    local function reapply()
+        self:ReapplySecureSize(chatFrame, frameIndex)
+    end
+    reapply()
+    if self._secureSizeWatcher then return end
+    local watcher = CreateFrame("Frame")
+    for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED",
+                          "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do
+        pcall(watcher.RegisterEvent, watcher, ev)
+    end
+    watcher:SetScript("OnEvent", function()
+        -- Edit Mode applies its layout in the same frame as these events;
+        -- run after it, and once more in case it defers.
+        C_Timer.After(0, reapply)
+        C_Timer.After(1, reapply)
+    end)
+    self._secureSizeWatcher = watcher
+end
+
+-- Update visibility of resize widgets based on lock setting
 function ResizableWindows:UpdateResizeWidgetVisibility()
     local locked = ChatterNatter:GetSetting("lockChatFrames")
 
@@ -188,24 +259,16 @@ function ResizableWindows:UpdateResizeWidgetVisibility()
     end
 end
 
---- Reset a chat frame to default layout
-function ResizableWindows:ResetChatFrameLayout(frameIndex)
-    if not ChatterNatterDB.chatFrameLayouts then
-        ChatterNatterDB.chatFrameLayouts = {}
-    end
-
-    ChatterNatterDB.chatFrameLayouts[frameIndex] = nil
-
-    -- Reset to Blizzard defaults
-    local chatFrame = _G["ChatFrame" .. frameIndex]
-    if chatFrame and FCF_ResetChatWindows then
-        FCF_ResetChatWindows()
-    end
-end
-
---- Reset all chat frames to default layout
+-- Reset all chat frames to default layout
 function ResizableWindows:ResetAllLayouts()
     ChatterNatterDB.chatFrameLayouts = {}
+
+    -- Retail/Forever: FCF_* calls from addon code taint the dock (whisper
+    -- windows then break). Only ChatterNatter's saved sizes are cleared.
+    if IsSecureClient() then
+        print("|cff00ff00ChatterNatter|r: Saved chat window sizes cleared. To reset position and size, use Edit Mode (Esc > Edit Mode) or right-click a chat tab.")
+        return
+    end
 
     if FCF_ResetChatWindows then
         FCF_ResetChatWindows()
@@ -214,7 +277,6 @@ function ResizableWindows:ResetAllLayouts()
     print("|cff00ff00ChatterNatter|r: Chat window layouts reset to defaults")
 end
 
--- Add slash command
 SlashCmdList["CHATTERNATTER_RESETWINDOWS"] = function()
     ResizableWindows:ResetAllLayouts()
 end

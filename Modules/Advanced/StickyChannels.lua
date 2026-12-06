@@ -1,6 +1,6 @@
 local addonName, ChatterNatter = ...
 
---- Sticky Channels Module
+-- Sticky Channels Module
 -- Remembers the last channel you typed in and switches back to it automatically
 
 local StickyChannels = {}
@@ -14,6 +14,14 @@ function StickyChannels:Initialize()
 end
 
 function StickyChannels:EnableStickyChannels()
+    -- Retail/Forever: never. This hooks the edit box's focus scripts (which
+    -- run inside Blizzard's ActivateChat), writes functions onto the edit box
+    -- and sets its chatType/tellTarget from addon code. A tainted chatType is
+    -- read back by every send, which can block protected commands and break
+    -- Battle.net whisper replies. Blizzard already keeps most chat types
+    -- sticky on these clients.
+    if ChatterNatter.IsSecureChatClient and ChatterNatter:IsSecureChatClient() then return end
+
     -- Hook into edit box show events
     for i = 1, NUM_CHAT_WINDOWS do
         local editBox = _G["ChatFrame" .. i .. "EditBox"]
@@ -28,7 +36,6 @@ function StickyChannels:EnableStickyChannels()
                 self:StickyChannels_RestoreChannel()
             end)
 
-            -- Add helper functions to edit box
             editBox.StickyChannels_SaveChannel = function(self)
                 if not ChatterNatter:GetSetting("enableStickyChannels") then return end
 
@@ -67,8 +74,11 @@ function StickyChannels:EnableStickyChannels()
                         end
                     end
 
-                    -- Update the edit box header
-                    ChatEdit_UpdateHeader(self)
+                    if ChatEdit_UpdateHeader then
+                        pcall(ChatEdit_UpdateHeader, self)
+                    elseif self.UpdateHeader then
+                        pcall(self.UpdateHeader, self)
+                    end
                 end
             end
 

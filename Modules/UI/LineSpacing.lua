@@ -1,11 +1,11 @@
 local addonName, ChatterNatter = ...
 
---- Line Spacing Module
+-- Line Spacing Module
 -- Adjusts line spacing in chat frames
 
 local LineSpacing = {}
 
---- Initialize Line Spacing
+-- Initialize Line Spacing
 function LineSpacing:Initialize()
     self:RefreshAll()
 end
@@ -25,5 +25,5 @@ function LineSpacing:RefreshAll()
     end
 end
 
---- Register this module
+-- Register this module
 ChatterNatter:RegisterModule("LineSpacing", LineSpacing)

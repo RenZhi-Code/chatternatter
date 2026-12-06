@@ -4,30 +4,106 @@ local addonName, ChatterNatter = ...
 
 local UI = {}
 ChatterNatter.UI = UI
+
+-- Shared builders for the settings tabs
+function UI.MakeScrollSection(parent)
+    local scrollFrame = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", 0, 0)
+    scrollFrame:SetPoint("BOTTOMRIGHT", -20, 0)
+    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
+    scrollChild:SetSize(scrollFrame:GetWidth() - 20, 1)
+    scrollFrame:SetScrollChild(scrollChild)
+    return scrollFrame, scrollChild
+end
+
+function UI.NewCheckbox(parent, label)
+    local cb = CreateFrame("CheckButton", nil, parent, "ChatConfigCheckButtonTemplate")
+    cb.Text:SetText(label)
+    return cb
+end
+
+-- Colours are stored as "ffRRGGBB" (or "RRGGBB"); only the last six digits matter.
+function UI.HexToRGB(hex)
+    hex = type(hex) == "string" and hex:sub(-6) or ""
+    local r, g, b = tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16)
+    if not (r and g and b) then return 1, 1, 1 end
+    return r / 255, g / 255, b / 255
+end
+
+function UI.RGBToHex(r, g, b)
+    return string.format("ff%02x%02x%02x", r * 255, g * 255, b * 255)
+end
+
+-- A 20x20 colour swatch that opens the colour picker. getRGB() returns the
+-- current r, g, b (or nil); setRGB(r, g, b) stores a new one. Cancel puts
+-- back the colour the picker opened with.
+local SWATCH_BACKDROP = {
+    bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12,
+    insets = { left = 2, top = 2, right = 2, bottom = 2 },
+}
+
+function UI.CreateColorSwatch(parent, getRGB, setRGB)
+    local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    button:SetSize(20, 20)
+    button:SetBackdrop(SWATCH_BACKDROP)
+    button:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+
+    local r, g, b = getRGB()
+    if r then button:SetBackdropColor(r, g, b, 1) end
+
+    local function Apply(nr, ng, nb)
+        button:SetBackdropColor(nr, ng, nb, 1)
+        setRGB(nr, ng, nb)
+    end
+
+    button:SetScript("OnClick", function()
+        local r0, g0, b0 = getRGB()
+        if not r0 then return end
+        ColorPickerFrame:SetupColorPickerAndShow({
+            r = r0, g = g0, b = b0,
+            hasOpacity = false,
+            swatchFunc = function() Apply(ColorPickerFrame:GetColorRGB()) end,
+            cancelFunc = function() Apply(r0, g0, b0) end,
+        })
+    end)
+    return button
+end
+
 ChatterNatter.Settings = UI
 
---[[
-  Sidebar structure:
-    • Category items (type="category") show the first sub-item of that category.
-    • Sub-items (type="sub") show a dedicated isolated content frame.
-    • Customizer items (type="customizer") open a customizer panel.
---]]
+-- Sidebar: "category" opens its first sub-item, "sub" has its own page,
+-- "customizer" opens a customizer panel.
 local sidebarItems = {
+    -- Front page: what's on and off at a glance
+    { name = "Overview",              text = "Overview",                   type = "sub",         indent = 0, builder = "CreateOverview", noIndex = true },
     -- Chat Features
     { name = "ChatFeatures",          text = "Chat Features",              type = "category",    indent = 0 },
     { name = "CFGeneral",             text = "General",                    type = "sub",         indent = 1, builder = "CreateCF_General" },
     { name = "CFSpamFilters",         text = "Spam & Filters",             type = "sub",         indent = 1, builder = "CreateCF_SpamFilters" },
     { name = "CFAdvanced",            text = "Advanced Features",          type = "sub",         indent = 1, builder = "CreateCF_Advanced" },
+    { name = "CFSearch",              text = "Search & Repeats",           type = "sub",         indent = 1, builder = "CreateCF_Search" },
+    { name = "CFTextExtras",          text = "Text Extras",                type = "sub",         indent = 1, builder = "CreateCF_TextExtras" },
+    { name = "CFTools",               text = "Chat Tools",                 type = "sub",         indent = 1, builder = "CreateCF_Tools" },
     { name = "ChannelAbbreviations",  text = "Channel Abbreviations",      type = "customizer",  indent = 1, customizer = "ChannelAbbreviations" },
     { name = "LootCurrency",          text = "Loot / Currency",            type = "customizer",  indent = 1, customizer = "LootCurrency" },
     { name = "SoundAlerts",           text = "Sound Alerts",               type = "customizer",  indent = 1, customizer = "Sound" },
     { name = "AltNames",              text = "Alt Name Management",        type = "customizer",  indent = 1, customizer = "AltNames" },
     -- Appearance
     { name = "Appearance",            text = "Appearance",                 type = "category",    indent = 0 },
+    { name = "AppSkin",               text = "Skin",                       type = "sub",         indent = 1, builder = "CreateApp_Skin" },
     { name = "AppFont",               text = "Font, Size & Opacity",       type = "sub",         indent = 1, builder = "CreateApp_Font" },
     { name = "AppFading",             text = "Fading & Tag Style",         type = "sub",         indent = 1, builder = "CreateApp_Fading" },
     { name = "AppLayout",             text = "Input Box & Padding",        type = "sub",         indent = 1, builder = "CreateApp_Layout" },
-    { name = "AppTabColors",          text = "Tab Colours",                 type = "sub",         indent = 1, builder = "CreateApp_TabColors" },
+    -- Tabs
+    { name = "Tabs",                  text = "Tabs",                       type = "category",    indent = 0 },
+    { name = "TabsStyle",             text = "Tab Style",                  type = "sub",         indent = 1, builder = "CreateTabs_Style" },
+    { name = "AppTabColors",          text = "Tab Colours",                type = "sub",         indent = 1, builder = "CreateApp_TabColors" },
+    -- Whispers
+    { name = "Whispers",              text = "Whispers",                   type = "category",    indent = 0 },
+    { name = "WhisperWindow",         text = "Whisper Window",             type = "sub",         indent = 1, builder = "CreateWhisper_Window" },
+    { name = "WhisperToasts",         text = "Pop-ups",                    type = "sub",         indent = 1, builder = "CreateWhisper_Toasts" },
     -- Windows & UI
     { name = "WindowsUI",             text = "Windows & UI",               type = "category",    indent = 0 },
     { name = "WUIScroll",             text = "Scroll Indicators & Button", type = "sub",         indent = 1, builder = "CreateWUI_Scroll" },
@@ -35,23 +111,39 @@ local sidebarItems = {
     -- Keywords
     { name = "Keywords",              text = "Keywords",                   type = "category",    indent = 0 },
     { name = "KWHighlighting",        text = "Keyword Highlighting",       type = "sub",         indent = 1, builder = "CreateKW_Highlighting" },
+    -- Loot
+    { name = "Loot",                  text = "Loot",                       type = "category",    indent = 0 },
+    { name = "LootTracker",           text = "Loot Window",                type = "sub",         indent = 1, builder = "CreateLoot_Tracker" },
+    -- Profiles
+    { name = "Profiles",              text = "Profiles",                   type = "category",    indent = 0 },
+    { name = "ProfilesShare",         text = "Profiles & Sharing",         type = "sub",         indent = 1, builder = "CreateProfiles_Share" },
 }
 
 -- Map each category name to which sub-item to show first when the category is clicked
 local categoryDefaultSub = {
     ChatFeatures = "CFGeneral",
     Appearance   = "AppFont",
+    Tabs         = "TabsStyle",
+    Whispers     = "WhisperWindow",
     WindowsUI    = "WUIScroll",
     Keywords     = "KWHighlighting",
+    Loot         = "LootTracker",
+    Profiles     = "ProfilesShare",
 }
 
-local currentSidebarSelection   = "CFGeneral"
+local currentSidebarSelection   = "Overview"
+local customizerPages           = {}   -- name -> { frame, generation }
+local pageGeneration            = 1
+-- Pages whose Show is cheap and keeps itself current (Channel Abbreviations
+-- reuses its own frame) or whose list changes behind the scenes (Alt Names:
+-- guild scans), so they run every time they're shown.
+local CALL_EVERY_SHOW           = { ChannelAbbreviations = true, AltNames = true }
 local subFrames                 = {}   -- name → frame (lazily built)
 local categoryButtons           = {}
 local currentCustomizer         = nil
 local backButton                = nil
 
---- Create the main settings window
+-- Create the main settings window
 function UI:CreateSettingsWindow()
     if self.settingsFrame then return end
 
@@ -112,11 +204,10 @@ function UI:CreateSettingsWindow()
 
     self.settingsFrame = frame
 
-    -- Show the default sub-item
-    self:ShowSubItem("CFGeneral")
+    self:ShowSubItem("Overview")
 end
 
---- Create left sidebar with hierarchical menu items
+-- Create left sidebar with hierarchical menu items
 function UI:CreateSidebar(parent)
     local sidebar = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     sidebar:SetPoint("TOPLEFT",     parent, "TOPLEFT",     10, -50)
@@ -209,7 +300,7 @@ function UI:CreateSidebar(parent)
     self:UpdateSidebarSelection(currentSidebarSelection)
 end
 
---- Update which sidebar button is highlighted
+-- Update which sidebar button is highlighted
 function UI:UpdateSidebarSelection(selectedName)
     currentSidebarSelection = selectedName
     for _, item in ipairs(sidebarItems) do
@@ -237,7 +328,7 @@ function UI:UpdateSidebarSelection(selectedName)
     end
 end
 
---- Style a button to match the sidebar buttons
+-- Style a button to match the sidebar buttons
 function UI:StyleSidebarButton(btn, width, height)
     if not btn then return end
 
@@ -304,7 +395,7 @@ function UI:StyleSidebarButton(btn, width, height)
     if text then text:SetTextColor(0.8, 0.8, 0.8) end
 end
 
---- Create content area (right side)
+-- Create content area (right side)
 function UI:CreateContentArea(parent)
     local contentArea = CreateFrame("Frame", nil, parent)
     contentArea:SetPoint("TOPLEFT", 210, -50)
@@ -312,7 +403,7 @@ function UI:CreateContentArea(parent)
     self.contentArea = contentArea
 end
 
---- Create back button (hidden by default)
+-- Create back button (hidden by default)
 function UI:CreateBackButton(parent)
     local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
     btn:SetSize(100, 25)
@@ -328,17 +419,56 @@ function UI:CreateBackButton(parent)
     self.backButton = btn
 end
 
---- Show a sub-item's dedicated content frame
+-- The sidebar entries (used by the settings search).
+-- Retail/Forever: chat text is only restyled while ChatterNatter's display
+-- engine draws chat. Returns a short warning when it isn't, else nil.
+function UI:ChatRestyleWarning()
+    if not (ChatterNatter.IsSecureChatClient and ChatterNatter:IsSecureChatClient()) then return nil end
+    local engine = ChatterNatter.DisplayEngine
+    if not engine or not engine.ShouldBeActive or engine:ShouldBeActive() then return nil end
+    local conflict = engine.GetConflict and engine:GetConflict()
+    if conflict then
+        return "|cffff6060Not active: " .. conflict .. " is drawing chat, so ChatterNatter can't change these lines.|r"
+    end
+    return "|cffff6060Not active: ChatterNatter's chat display is off (Chat Features > Advanced Features), so these lines can't be changed.|r"
+end
+
+function UI:GetSidebarItems()
+    return sidebarItems
+end
+
+-- Build a page's frame if it isn't yet (hidden). Returns the frame.
+function UI:EnsureSubFrame(subName)
+    if subFrames[subName] then return subFrames[subName] end
+    if not self.contentArea then return nil end
+    local item
+    for _, si in ipairs(sidebarItems) do
+        if si.name == subName then item = si break end
+    end
+    if not item or item.type ~= "sub" then return nil end
+
+    local f = CreateFrame("Frame", nil, self.contentArea)
+    f:SetAllPoints(self.contentArea)
+    f:Hide()
+    local builderName = item.builder
+    if builderName and self[builderName] then
+        local ok, err = pcall(function() self[builderName](self, f) end)
+        if not ok then
+            print("|cffff0000ChatterNatter Error:|r Failed to build " .. subName .. ": " .. tostring(err))
+        end
+    end
+    subFrames[subName] = f
+    return f
+end
+
+-- Show a sub-item's dedicated content frame
 function UI:ShowSubItem(subName)
-    -- Hide any currently visible customizer
     if self.currentCustomizerFrame then
-        self.currentCustomizerFrame:Hide()
-        self.currentCustomizerFrame:SetParent(nil)
+        self.currentCustomizerFrame:Hide() -- kept for next time (see ShowCustomizer)
         self.currentCustomizerFrame = nil
     end
     currentCustomizer = nil
 
-    -- Hide all sub frames
     for _, f in pairs(subFrames) do
         f:Hide()
     end
@@ -353,23 +483,7 @@ function UI:ShowSubItem(subName)
     end
     if not item or item.type ~= "sub" then return end
 
-    -- Lazily build the frame
-    if not subFrames[subName] then
-        if not self.contentArea then return end
-        local f = CreateFrame("Frame", nil, self.contentArea)
-        f:SetAllPoints(self.contentArea)
-        f:Hide()
-
-        local builderName = item.builder
-        if builderName and self[builderName] then
-            local ok, err = pcall(function() self[builderName](self, f) end)
-            if not ok then
-                print("|cffff0000ChatterNatter Error:|r Failed to build " .. subName .. ": " .. tostring(err))
-            end
-        end
-        subFrames[subName] = f
-    end
-
+    if not self:EnsureSubFrame(subName) then return end
     subFrames[subName]:Show()
 
     -- Highlight this sub-item in sidebar
@@ -382,7 +496,7 @@ function UI:ShowSubItem(subName)
     end
 end
 
---- Show a customizer from submenu
+-- Show a customizer from submenu
 function UI:ShowSubmenuCustomizer(submenuName, customizerName)
     local customizerFunc = nil
 
@@ -423,11 +537,10 @@ function UI:ShowSubmenuCustomizer(submenuName, customizerName)
     end
 end
 
---- Show a customizer within the content area
+-- Show a customizer within the content area
 function UI:ShowCustomizer(customizerName, customizerFunc)
     if not self.contentArea then return end
 
-    -- Hide all sub frames
     for _, f in pairs(subFrames) do
         f:Hide()
     end
@@ -440,43 +553,60 @@ function UI:ShowCustomizer(customizerName, customizerFunc)
     if customizerName == "Sound" then sidebarName = "SoundAlerts" end
     self:UpdateSidebarSelection(sidebarName)
 
-    local customizerFrame = CreateFrame("Frame", nil, self.contentArea, "BackdropTemplate")
-    customizerFrame:SetAllPoints(self.contentArea)
-    customizerFrame:SetFrameStrata(self.contentArea:GetFrameStrata())
-    customizerFrame:SetFrameLevel(self.contentArea:GetFrameLevel() + 1)
-    customizerFrame:SetClampedToScreen(false)
-
+    -- Each page keeps one frame and is built once. Building a fresh page on
+    -- every visit left the old one behind in memory each time (WoW frames
+    -- are never freed). A page is rebuilt only when the settings under it
+    -- were replaced (profile / share code: UI:InvalidatePages).
     if self.currentCustomizerFrame then
         self.currentCustomizerFrame:Hide()
-        self.currentCustomizerFrame:SetParent(nil)
         self.currentCustomizerFrame = nil
     end
+
+    local page = customizerPages[customizerName]
+    if not page then
+        local f = CreateFrame("Frame", nil, self.contentArea, "BackdropTemplate")
+        f:SetAllPoints(self.contentArea)
+        f:SetFrameStrata(self.contentArea:GetFrameStrata())
+        f:SetFrameLevel(self.contentArea:GetFrameLevel() + 1)
+        f:SetClampedToScreen(false)
+        page = { frame = f }
+        customizerPages[customizerName] = page
+    end
+    local customizerFrame = page.frame
     self.currentCustomizerFrame = customizerFrame
 
-    if customizerFunc and type(customizerFunc) == "function" then
+    local needsBuild = page.generation ~= pageGeneration or CALL_EVERY_SHOW[customizerName]
+    if needsBuild and customizerFunc and type(customizerFunc) == "function" then
         local success, err = pcall(customizerFunc, customizerFrame)
         if not success then
+            page.generation = nil
             print("|cffff0000ChatterNatter Error:|r Failed to show customizer " .. customizerName .. ": " .. tostring(err))
             self:GoBack()
             return
         end
+        page.generation = pageGeneration
     end
 
     customizerFrame:Show()
 end
 
---- Go back to default sub-item (CFGeneral)
+-- Settings were replaced wholesale (profile applied, share code imported):
+-- rebuild customizer pages next time they're shown.
+function UI:InvalidatePages()
+    pageGeneration = pageGeneration + 1
+end
+
+-- Go back to the front page (Overview)
 function UI:GoBack()
     if self.currentCustomizerFrame then
-        self.currentCustomizerFrame:Hide()
-        self.currentCustomizerFrame:SetParent(nil)
+        self.currentCustomizerFrame:Hide() -- kept for next time (see ShowCustomizer)
         self.currentCustomizerFrame = nil
     end
     currentCustomizer = nil
-    self:ShowSubItem("CFGeneral")
+    self:ShowSubItem("Overview")
 end
 
---- Open settings window
+-- Open settings window
 function UI:OpenSettings()
     local success, err = pcall(function()
         if not self.settingsFrame then
@@ -502,7 +632,7 @@ function UI:ToggleSettings()
     end
 end
 
---- Update settings window with current values
+-- Update settings window with current values
 function UI:UpdateSettingsWindow()
     if not self.settingsFrame or not self.settingsControls then return end
 
@@ -525,6 +655,16 @@ function UI:UpdateSettingsWindow()
     if c.lockChatFrames         then c.lockChatFrames:SetChecked(ChatterNatter:GetSetting("lockChatFrames")) end
 
     if c.fontDropdown and ChatterNatter.Dropdown then
+        if ChatterNatter.MediaManager then
+            local items = {}
+            for _, fontName in ipairs(ChatterNatter.MediaManager:GetFontList()) do
+                items[#items + 1] = { text = fontName, value = fontName }
+            end
+            -- Only rebuild when fonts were added since (SetItems makes new buttons).
+            if #items ~= #(c.fontDropdown.items or {}) then
+                ChatterNatter.Dropdown:SetItems(c.fontDropdown, items)
+            end
+        end
         ChatterNatter.Dropdown:SetValue(c.fontDropdown, ChatterNatter:GetSetting("font") or "Friz Quadrata")
     end
     if c.fontStyleDropdown and ChatterNatter.Dropdown then
@@ -598,13 +738,11 @@ function UI:UpdateSettingsWindow()
     end
 end
 
---- Refresh settings display (called by AccountSettings)
-function UI:RefreshSettingsDisplay()
-    self:UpdateSettingsWindow()
-end
-
---- Register with Blizzard Settings
+-- Register a small page under Options > AddOns with a button that opens
+-- ChatterNatter's own settings window (called once from ADDON_LOADED).
 function UI:RegisterWithBlizzardSettings()
+    if self.blizzardPanel then return self.blizzardPanel end
+
     local panel = CreateFrame("Frame", "ChatterNatterSettingsPanel")
     panel.name = "ChatterNatter"
 
@@ -614,35 +752,32 @@ function UI:RegisterWithBlizzardSettings()
 
     local description = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     description:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-    description:SetText("Clean chat addon with modular design")
+    description:SetWidth(520)
+    description:SetJustifyH("LEFT")
+    description:SetText("ChatterNatter has its own settings window. You can also open it with the cog button on the chat window or by typing /cn.")
 
-    local openSettingsButton = CreateFrame("Button", nil, panel, "BackdropTemplate")
-    openSettingsButton:SetSize(200, 30)
-    openSettingsButton:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -16)
-    if self.StyleSidebarButton then self:StyleSidebarButton(openSettingsButton) end
-    local openSettingsButtonText = openSettingsButton:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    openSettingsButtonText:SetPoint("CENTER")
-    openSettingsButtonText:SetText("Open Full Settings")
-    openSettingsButton:SetScript("OnClick", function() UI:OpenSettings() end)
+    local openButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    openButton:SetSize(200, 26)
+    openButton:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -16)
+    openButton:SetText("Open ChatterNatter Settings")
+    openButton:SetScript("OnClick", function()
+        -- Close Blizzard's options first so our window isn't hidden behind it.
+        local sp = _G.SettingsPanel or _G.InterfaceOptionsFrame
+        if sp and sp:IsShown() then pcall(HideUIPanel, sp) end
+        if _G.GameMenuFrame and _G.GameMenuFrame:IsShown() then pcall(HideUIPanel, _G.GameMenuFrame) end
+        UI:OpenSettings()
+    end)
 
-    if Settings and Settings.RegisterCanvasLayoutCategory then
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
         local cat = Settings.RegisterCanvasLayoutCategory(panel, "ChatterNatter")
         if cat then
             Settings.RegisterAddOnCategory(cat)
             self.settingsCategory = cat
         end
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(panel)
     end
 
     self.blizzardPanel = panel
     return panel
-end
-
--- Stub methods kept for compatibility with any code that calls them
-function UI:RegisterCategoryScrollFrame() end
-function UI:RegisterAnchor() end
-function UI:SwitchToAnchor(catName, anchorName) end
-function UI:ScrollToAnchor(catName, anchorName) end
-function UI:SwitchCategory(catName)
-    local defaultSub = categoryDefaultSub[catName]
-    if defaultSub then self:ShowSubItem(defaultSub) end
 end

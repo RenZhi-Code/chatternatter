@@ -11,14 +11,7 @@ local gsub = string.gsub
 local upper = string.upper
 
 function SafeText:IsSecret(value)
-    if value == nil then return false end
-    if issecretvalue ~= nil then
-        local ok, result = pcall(issecretvalue, value)
-        if ok then
-            return result == true
-        end
-    end
-    return false
+    return ChatterNatter.IsSecret(value)
 end
 
 function SafeText:ToString(value)

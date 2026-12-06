@@ -4,15 +4,15 @@ local UI = ChatterNatter.UI
 if not UI then return end
 
 local LABEL_X       = 10
-local INPUT_X       = 10
+local INPUT_X       = 15   -- InputBoxTemplate art reaches ~5px left of the box
 local INPUT_WIDTH   = 200
-local BUTTON_X      = 220
+local BUTTON_X      = 230
 local BUTTON_WIDTH  = 100
 local BUTTON_HEIGHT = 25
 local ROW_HEIGHT    = 25
 local SECTION_GAP   = 20
 
---- KW: Keyword Highlighting
+-- KW: Keyword Highlighting
 function UI:CreateKW_Highlighting(parent)
     -- Header (outside scroll, always visible)
     local keywordsLabel = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -46,13 +46,12 @@ function UI:CreateKW_Highlighting(parent)
             ChatterNatter.KeywordHighlighting:RefreshAll()
         end
     end)
-    yOffset = yOffset - SECTION_GAP
+    yOffset = yOffset - ROW_HEIGHT - 12
 
-    -- Add keyword input
     local addKeywordLabel = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     addKeywordLabel:SetPoint("TOPLEFT", LABEL_X, yOffset)
     addKeywordLabel:SetText("Add New Keyword:")
-    yOffset = yOffset - ROW_HEIGHT
+    yOffset = yOffset - 20
 
     local keywordInput = CreateFrame("EditBox", nil, scrollChild, "InputBoxTemplate")
     keywordInput:SetSize(INPUT_WIDTH, 20)
@@ -92,7 +91,7 @@ function UI:CreateKW_Highlighting(parent)
         DoAddKeyword(self:GetText())
     end)
 
-    yOffset = yOffset - SECTION_GAP
+    yOffset = yOffset - BUTTON_HEIGHT - SECTION_GAP
 
     -- Keyword list display
     local keywordListLabel = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -134,7 +133,6 @@ function UI:CreateKW_Highlighting(parent)
 
     scrollChild:SetHeight(math.abs(yOffset) + 20)
 
-    -- Store references
     self.keywordListFrame = keywordListFrame
     self.keywordInput     = keywordInput
 
@@ -146,7 +144,7 @@ function UI:CreateKW_Highlighting(parent)
     self:UpdateKeywordList(scrollChild)
 end
 
---- Update keyword list display
+-- Update keyword list display
 function UI:UpdateKeywordList(parent)
     if not self.keywordListFrame then return end
 

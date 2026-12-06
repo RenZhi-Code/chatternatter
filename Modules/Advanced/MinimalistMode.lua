@@ -3,23 +3,21 @@ local MinimalistMode = {}
 ChatterNatter:RegisterModule("MinimalistMode", MinimalistMode)
 
 local hiddenElements     = {}
+local originalAppearance = {}
 local tabStripBackgrounds = {}
-local customTabMenu      = nil
 local customTabBar       = nil  -- true once per-frame buttons are created
 
 local TAB_ACTIVE_COLOR = { r = 1.0, g = 0.82, b = 0.0 }
+
+-- Retail 12.x / Forever: Blizzard's tabs, dock and text container are never
+-- written to (they are part of the secure chat/whisper-window machinery).
+-- Tab looks come from Modules/UI/TabOverlays.lua; the top margin is applied
+-- to the display engine's own layer instead.
+local SecureClient = ChatterNatter.IsSecureClient
 local GLOW_INTENSITY   = 0.35
 
-local function GetChatBackgroundAlpha()
-    local opacity = tonumber(ChatterNatter:GetSetting("opacity")) or 30
-    return math.max(0, math.min(1, opacity / 100))
-end
-
 local function IsInCombat()
-    if ChatterNatter.Performance and ChatterNatter.Performance.IsInCombatLockdown then
-        return ChatterNatter.Performance:IsInCombatLockdown()
-    end
-    return InCombatLockdown and InCombatLockdown() or false
+    return ChatterNatter.Performance:IsInCombatLockdown()
 end
 
 local function AfterCombat(fn)
@@ -61,188 +59,6 @@ local function GetSkinAccent()
     return r, g, b
 end
 
--- Lightweight right-click menu, built lazily on first use.
-local function EnsureCustomMenu()
-    if customTabMenu then return customTabMenu end
-
-    local menu = CreateFrame("Frame", "ChatterNatterCustomMenu", UIParent, "BackdropTemplate")
-    menu:SetFrameStrata("DIALOG")
-    menu:SetFrameLevel(250)
-    menu:SetClampedToScreen(true)
-    menu:SetSize(220, 10)
-    menu:SetBackdrop({
-        bgFile   = "Interface\\ChatFrame\\ChatFrameBackground",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 8, edgeSize = 10,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    menu:SetBackdropColor(0.06, 0.06, 0.07, 0.95)
-    menu:SetBackdropBorderColor(0.35, 0.35, 0.35, 0.95)
-    menu:Hide()
-    menu.buttons = {}
-
-    -- Invisible overlay so clicking outside closes the menu
-    local overlay = CreateFrame("Frame", nil, UIParent)
-    overlay:SetAllPoints(UIParent)
-    overlay:EnableMouse(true)
-    overlay:SetFrameStrata("DIALOG")
-    overlay:SetFrameLevel(menu:GetFrameLevel() - 1)
-    overlay:Hide()
-    overlay:SetScript("OnMouseDown", function() menu:Hide() end)
-    menu:SetScript("OnShow", function() overlay:Show() end)
-    menu:SetScript("OnHide", function() overlay:Hide() end)
-
-    local name = menu:GetName()
-    if name then
-        _G.UISpecialFrames = _G.UISpecialFrames or {}
-        table.insert(_G.UISpecialFrames, name)
-    end
-
-    local function OpenChatEditor(cf)
-        if not cf then return end
-        if FCF_OpenChatWindowEditBox then
-            pcall(FCF_OpenChatWindowEditBox, cf)
-            return
-        end
-        if cf.editBox then
-            cf.editBox:Show()
-            if not IsInCombat() then pcall(cf.editBox.SetFocus, cf.editBox) end
-            if ChatEdit_UpdateHeader then pcall(ChatEdit_UpdateHeader, cf.editBox) end
-        end
-    end
-
-    menu.items = {
-        { text = "ChatterNatter Settings...", action = function()
-            if ChatterNatter.UI and ChatterNatter.UI.OpenSettings then
-                pcall(ChatterNatter.UI.OpenSettings, ChatterNatter.UI)
-            end
-        end },
-        { divider = true },
-        { text = "Edit Chat Window...", action = function(cf)
-            AfterCombat(function() OpenChatEditor(cf) end)
-        end },
-        { divider = true },
-        { text = "Copy Active Chat", action = function(cf)
-            if cf and ChatterNatter.CopyFeature and ChatterNatter.CopyFeature.OpenForFrame then
-                pcall(ChatterNatter.CopyFeature.OpenForFrame, ChatterNatter.CopyFeature, cf)
-            end
-        end },
-        { text = "Scroll To Bottom", action = function(cf)
-            if not cf then return end
-            if cf.ScrollToBottom then
-                pcall(cf.ScrollToBottom, cf)
-            elseif cf.ScrollBar and cf.ScrollBar.SetValue then
-                pcall(cf.ScrollBar.SetValue, cf.ScrollBar, 0)
-            end
-        end },
-        { divider = true },
-        { text = "Create New Window", action = function()
-            AfterCombat(function()
-                if FCF_OpenNewWindow then pcall(FCF_OpenNewWindow) end
-            end)
-        end },
-        { text = "Close Window", danger = true, action = function(cf)
-            AfterCombat(function()
-                if cf and FCF_Close and NUM_CHAT_WINDOWS and NUM_CHAT_WINDOWS > 1 then
-                    pcall(FCF_Close, cf)
-                end
-            end)
-        end },
-    }
-
-    local function EnsureButton(index)
-        if menu.buttons[index] then return menu.buttons[index] end
-
-        local btn = CreateFrame("Button", nil, menu, "BackdropTemplate")
-        btn:SetHeight(18)
-        btn:SetBackdrop({ bgFile = "Interface\\ChatFrame\\ChatFrameBackground" })
-        btn:SetBackdropColor(0, 0, 0, 0)
-
-        btn.bg = btn:CreateTexture(nil, "BACKGROUND")
-        btn.bg:SetAllPoints(btn)
-        btn.bg:SetColorTexture(1, 1, 1, 0.08)
-        btn.bg:Hide()
-
-        btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        btn.text:SetPoint("LEFT", 8, 0)
-        btn.text:SetJustifyH("LEFT")
-
-        btn:SetScript("OnEnter", function(self) self.bg:Show() end)
-        btn:SetScript("OnLeave", function(self) self.bg:Hide() end)
-
-        menu.buttons[index] = btn
-        return btn
-    end
-
-    function menu:Layout(cf)
-        local y = -6
-        local last
-        for i = 1, #self.items do
-            local item = self.items[i]
-            if item.divider then
-                local line = EnsureButton(i)
-                line:SetHeight(1)
-                line:ClearAllPoints()
-                if last then
-                    line:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -6)
-                else
-                    line:SetPoint("TOPLEFT", self, "TOPLEFT", 8, y)
-                end
-                line:SetPoint("TOPRIGHT", self, "TOPRIGHT", -8, y)
-                line.bg:Show()
-                line.bg:SetColorTexture(1, 1, 1, 0.12)
-                line.text:SetText("")
-                line:SetScript("OnClick", nil)
-                line:SetScript("OnEnter", nil)
-                line:SetScript("OnLeave", nil)
-                last = line
-                y = y - 10
-            else
-                local btn = EnsureButton(i)
-                btn:SetHeight(18)
-                btn:ClearAllPoints()
-                if last then
-                    btn:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -4)
-                else
-                    btn:SetPoint("TOPLEFT", self, "TOPLEFT", 6, y)
-                end
-                btn:SetPoint("TOPRIGHT", self, "TOPRIGHT", -6, y)
-                btn.bg:Hide()
-                btn.bg:SetColorTexture(1, 1, 1, 0.08)
-                btn.text:SetTextColor(item.danger and 1 or 1, item.danger and 0.3 or 1, item.danger and 0.3 or 1, 1)
-                btn.text:SetText(item.text or "")
-                btn:SetScript("OnClick", function()
-                    self:Hide()
-                    if item.action then pcall(item.action, cf) end
-                end)
-                last = btn
-                y = y - 22
-            end
-        end
-        self:SetHeight(math.abs(y) + 10)
-    end
-
-    customTabMenu = menu
-    return menu
-end
-
-function MinimalistMode:ToggleCustomMenu(chatFrame, anchor)
-    local menu = EnsureCustomMenu()
-    if menu:IsShown() then
-        menu:Hide()
-        return
-    end
-    local cf = chatFrame or GetActiveChatFrame()
-    menu:Layout(cf)
-    menu:ClearAllPoints()
-    if anchor and anchor.GetEffectiveScale then
-        menu:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -2)
-    else
-        menu:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    menu:Show()
-end
-
 function MinimalistMode:Initialize()
     local delay = (ChatterNatter.Constants and ChatterNatter.Constants.DELAY and ChatterNatter.Constants.DELAY.INIT_DELAY) or 1.5
     C_Timer.After(delay, function()
@@ -267,13 +83,11 @@ function MinimalistMode:Initialize()
         end)
     end
 
-    if FCF_SelectDockFrame and hooksecurefunc then
-        hooksecurefunc("FCF_SelectDockFrame", function()
+    if ChatterNatter.OnDockFrameSelected then
+        ChatterNatter:OnDockFrameSelected(function()
             C_Timer.After(ChatterNatter.Constants.DELAY.REFRESH_SHORT, function()
                 MinimalistMode:UpdateCustomTabBar()
-                if ChatterNatter.ScrollIndicators and ChatterNatter.ScrollIndicators.RefreshAll then
-                    ChatterNatter.ScrollIndicators:RefreshAll()
-                end
+                ChatterNatter.ScrollIndicators:RefreshAll()
                 if ChatterNatter.ScrollToBottom and ChatterNatter.ScrollToBottom.RefreshAll then
                     ChatterNatter.ScrollToBottom:RefreshAll()
                 end
@@ -298,6 +112,18 @@ function MinimalistMode:Initialize()
 end
 
 function MinimalistMode:EnableMinimalistMode()
+    if ChatterNatter:GetSetting("enableMinimalistMode") == false then return end
+    if not self.active then
+        for i = 1, NUM_CHAT_WINDOWS do
+            local cf = _G["ChatFrame" .. i]
+            if cf then
+                originalAppearance[cf] = {
+                    alpha = cf:GetAlpha(), fading = cf:GetFading(), time = cf:GetTimeVisible(),
+                }
+            end
+        end
+    end
+    self.active = true
     self:CreateCustomTabBar()
     self:UpdateTabStripBackgrounds()
     self:HideChatFrameDecorations()
@@ -306,29 +132,43 @@ function MinimalistMode:EnableMinimalistMode()
     self:SimplifyChatAppearance()
     self:HookTabAlerts()
     self:HookAlertFrameSystem()
+    self:UpdateCustomTabBar()
 end
 
 function MinimalistMode:AddChatFrameMargins()
+    if SecureClient() then
+        -- Room for the cog/copy buttons on our own text layer only.
+        if ChatterNatter.DisplayEngine and ChatterNatter.DisplayEngine.SetTopInset then
+            ChatterNatter.DisplayEngine:SetTopInset(26)
+        end
+        return
+    end
     for i = 1, NUM_CHAT_WINDOWS do
         local cf = _G["ChatFrame" .. i]
         if cf and cf.FontStringContainer then
-            if not cf.ChatterNatter_OriginalTop then
+            if not ChatterNatter.GetMark(cf, "ChatterNatter_OriginalTop") then
                 local _, _, _, _, top = cf.FontStringContainer:GetPoint(1)
-                cf.ChatterNatter_OriginalTop = top or 0
+                ChatterNatter.SetMark(cf, "ChatterNatter_OriginalTop", top or 0)
             end
             cf.FontStringContainer:ClearAllPoints()
-            cf.FontStringContainer:SetPoint("TOPLEFT",     cf, "TOPLEFT",     0,  cf.ChatterNatter_OriginalTop - 26)
+            cf.FontStringContainer:SetPoint("TOPLEFT",     cf, "TOPLEFT",     0,  ChatterNatter.GetMark(cf, "ChatterNatter_OriginalTop") - 26)
             cf.FontStringContainer:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 0, 0)
         end
     end
 end
 
 function MinimalistMode:RemoveChatFrameMargins()
+    if SecureClient() then
+        if ChatterNatter.DisplayEngine and ChatterNatter.DisplayEngine.SetTopInset then
+            ChatterNatter.DisplayEngine:SetTopInset(0)
+        end
+        return
+    end
     for i = 1, NUM_CHAT_WINDOWS do
         local cf = _G["ChatFrame" .. i]
-        if cf and cf.FontStringContainer and cf.ChatterNatter_OriginalTop then
+        if cf and cf.FontStringContainer and ChatterNatter.GetMark(cf, "ChatterNatter_OriginalTop") then
             cf.FontStringContainer:ClearAllPoints()
-            cf.FontStringContainer:SetPoint("TOPLEFT",     cf, "TOPLEFT",     0, cf.ChatterNatter_OriginalTop)
+            cf.FontStringContainer:SetPoint("TOPLEFT",     cf, "TOPLEFT",     0, ChatterNatter.GetMark(cf, "ChatterNatter_OriginalTop"))
             cf.FontStringContainer:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 0, 0)
         end
     end
@@ -344,13 +184,14 @@ function MinimalistMode:HideChatFrameDecorations()
         local cf = _G["ChatFrame" .. i]
         if not cf then break end
 
-        local tab = _G["ChatFrame" .. i .. "Tab"]
+        local tab = (not SecureClient()) and _G["ChatFrame" .. i .. "Tab"]
         if tab then
-            hiddenElements["ChatFrame" .. i .. "Tab"] = tab:IsShown()
+            local key = "ChatFrame" .. i .. "Tab"
+            if hiddenElements[key] == nil then hiddenElements[key] = tab:IsShown() end
             if tab:GetNormalTexture()    then tab:GetNormalTexture():SetAlpha(0.5)    end
             if tab:GetHighlightTexture() then tab:GetHighlightTexture():SetAlpha(0.7) end
-            if not tab.ChatterNatter_OriginalAlpha then
-                tab.ChatterNatter_OriginalAlpha = tab:GetAlpha()
+            if not ChatterNatter.GetMark(tab, "ChatterNatter_OriginalAlpha") then
+                ChatterNatter.SetMark(tab, "ChatterNatter_OriginalAlpha", tab:GetAlpha())
             end
             tab:SetAlpha(1.0)
             tab:EnableMouse(true)
@@ -358,152 +199,108 @@ function MinimalistMode:HideChatFrameDecorations()
 
         local resize = _G["ChatFrame" .. i .. "ResizeButton"]
         if resize then
-            hiddenElements["ChatFrame" .. i .. "ResizeButton"] = resize:IsShown()
+            local key = "ChatFrame" .. i .. "ResizeButton"
+            if hiddenElements[key] == nil then hiddenElements[key] = resize:IsShown() end
             resize:Hide()
-            if not resize.ChatterNatterMinimalistHooked then
+            if not ChatterNatter.GetMark(resize, "ChatterNatterMinimalistHooked") then
                 resize:HookScript("OnShow", function(self)
                     if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
                 end)
-                resize.ChatterNatterMinimalistHooked = true
+                ChatterNatter.SetMark(resize, "ChatterNatterMinimalistHooked", true)
             end
         end
 
-        local btnFrame = _G["ChatFrame" .. i .. "ButtonFrame"]
-        if btnFrame then
-            hiddenElements["ChatFrame" .. i .. "ButtonFrame"] = btnFrame:IsShown()
-            btnFrame:Hide()
-            if not btnFrame.ChatterNatterMinimalistHooked then
-                btnFrame:HookScript("OnShow", function(self)
-                    if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
-                end)
-                btnFrame.ChatterNatterMinimalistHooked = true
-            end
-        end
-
-        local socialBtn = _G["ChatFrameSocialButton"] or cf.SocialButton
-        if socialBtn then
-            hiddenElements["ChatFrameSocialButton"] = socialBtn:IsShown()
-            socialBtn:Hide()
-            if not socialBtn.ChatterNatterMinimalistHooked then
-                socialBtn:HookScript("OnShow", function(self)
-                    if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
-                end)
-                socialBtn.ChatterNatterMinimalistHooked = true
-            end
-        end
-
-        for _, regionName in ipairs({ "SocialButton", "SocialIcon", "SocialRemoteCircle", "CommunitiesButton" }) do
-            local region = cf[regionName]
-            if region then
-                local key = "ChatFrame" .. i .. regionName
-                hiddenElements[key] = region:IsShown()
-                region:Hide()
-                if not region.ChatterNatterMinimalistHooked then
-                    region:HookScript("OnShow", function(self)
-                        if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
-                    end)
-                    region.ChatterNatterMinimalistHooked = true
-                end
-            end
-        end
+        -- Side buttons (ButtonFrame, social/channel/menu) are handled by
+        -- ApplyChatButtons so they can be shown again from settings.
 
         local editBox = _G["ChatFrame" .. i .. "EditBox"]
         if editBox then
             for _, part in ipairs({ "Left", "Mid", "Right" }) do
                 local tex = _G["ChatFrame" .. i .. "EditBox" .. part]
-                if tex then tex:Hide() end
+                if tex then
+                    local key = "ChatFrame" .. i .. "EditBox" .. part
+                    if hiddenElements[key] == nil then hiddenElements[key] = tex:IsShown() end
+                    tex:Hide()
+                end
             end
         end
+    end
+end
+
+-- Only the chat frame's own side buttons are ever hidden, and only while
+-- "hideChatButtons" is on. Earlier versions also hid UIErrorsFrame (the
+-- "Inventory is full" / quest progress text), AlertFrame (achievement and
+-- loot toasts), the LFG queue eye, the calendar button and Battle.net
+-- toasts; none of those are chat and they are no longer touched.
+local CHAT_SIDE_BUTTONS = {
+    "QuickJoinToastButton",
+    "ChatFrameChannelButton",
+    "ChatFrameMenuButton",
+    "ChatFrameToggleVoiceDeafenButton",
+    "ChatFrameToggleVoiceMuteButton",
+    "ChatFrameVoicePromoButton",
+    "ChatFrameMixerOpenButton",
+    "ChatFrameCommunitiesButton",
+    "ChatFrameSocialButton",
+}
+
+local function HideChatButtons()
+    return ChatterNatter:GetSetting("enableMinimalistMode") ~= false
+        and ChatterNatter:GetSetting("hideChatButtons") ~= false
+end
+MinimalistMode.HideChatButtons = HideChatButtons
+
+-- Hide `el` now and keep it hidden while the setting is on. Its shown state
+-- from before we first touched it is remembered so it can be put back.
+local origShown = {}
+local function SuppressElement(key, el)
+    if origShown[key] == nil then origShown[key] = el:IsShown() end
+    el:Hide()
+    if not ChatterNatter.GetMark(el, "ChatterNatterButtonsHooked") then
+        el:HookScript("OnShow", function(self)
+            if HideChatButtons() then self:Hide() end
+        end)
+        ChatterNatter.SetMark(el, "ChatterNatterButtonsHooked", true)
+    end
+end
+
+local function RestoreElement(key, el)
+    if origShown[key] then el:Show() end
+end
+
+local function ForEachChatButton(fn)
+    for _, name in ipairs(CHAT_SIDE_BUTTONS) do
+        local el = _G[name]
+        if el and el.Hide then fn(name, el) end
+    end
+    for i = 1, (NUM_CHAT_WINDOWS or 10) do
+        local btnFrame = _G["ChatFrame" .. i .. "ButtonFrame"]
+        if btnFrame then fn("ChatFrame" .. i .. "ButtonFrame", btnFrame) end
+        local cf = _G["ChatFrame" .. i]
+        if cf then
+            for _, regionName in ipairs({ "SocialButton", "SocialIcon", "SocialRemoteCircle", "CommunitiesButton" }) do
+                local region = cf[regionName]
+                if region and region.Hide then fn("ChatFrame" .. i .. regionName, region) end
+            end
+        end
+    end
+end
+
+-- Apply the "hideChatButtons" setting (called on load and from settings).
+function MinimalistMode:ApplyChatButtons()
+    if HideChatButtons() then
+        ForEachChatButton(SuppressElement)
+    else
+        ForEachChatButton(RestoreElement)
     end
 end
 
 function MinimalistMode:HideUIElements()
-    local toHide = {
-        "GameTimeFrame",
-        "QueueStatusMinimapButton",
-        "QuickJoinToastButton",
-        "QuickJoinRoleSelectionFrame",
-        "ChatFrameChannelButton",
-        "ChatFrameMenuButton",
-        "ChatFrameToggleVoiceDeafenButton",
-        "ChatFrameToggleVoiceMuteButton",
-        "ChatFrameVoicePromoButton",
-        "ChatFrameMixerOpenButton",
-        "ChatFrameCommunitiesButton",
-        "ChatFrameSocialButton",
-        "ToastFrame",
-        "ToastFrameManager",
-        "BNToastFrame",
-        "UIErrorsFrame",
-        "AlertFrame",
-        "AlertFrameHolder",
-        "AchievementAlertFrame",  "AchievementAlertFrame1",  "AchievementAlertFrame2",
-        "AchievementAlertFrame3", "AchievementAlertFrame4",  "AchievementAlertFrame5",
-        "AchievementAlertFrame6", "AchievementAlertFrame7",  "AchievementAlertFrame8",
-        "AchievementAlertFrame9", "AchievementAlertFrame10",
-        "QuestAlertFrame",   "QuestAlertFrame1",   "QuestAlertFrame2",
-        "QuestAlertFrame3",  "QuestAlertFrame4",   "QuestAlertFrame5",
-        "CriteriaAlertFrame",  "CriteriaAlertFrame1",  "CriteriaAlertFrame2",
-        "CriteriaAlertFrame3", "CriteriaAlertFrame4",  "CriteriaAlertFrame5",
-        "GroupLootContainer",  "GroupLootContainer1",  "GroupLootContainer2",
-        "GroupLootContainer3", "GroupLootContainer4",
-        "VoiceChatPromptFrame",
-        "VoiceChatPromptButton",
-        "VoiceChatChannelActivatedNotification",
-        "VoiceChatDeafenedNotification",
-        "VoiceChatMutedNotification",
-        "VoiceChatTranscriptionFrame",
-        "VoiceChatHeadsetButton",
-        "VoiceChatButton",
-        "VoiceChatToggleButton",
-        "VoiceChatToastManager",
-        "VoiceChatNotificationFrame",
-    }
-
-    for _, frameName in ipairs(toHide) do
-        local el = _G[frameName]
-        if el then
-            hiddenElements[frameName] = el:IsShown()
-            el:Hide()
-            if not el.ChatterNatterMinimalistHooked then
-                el:HookScript("OnShow", function(self)
-                    if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
-                end)
-                el.ChatterNatterMinimalistHooked = true
-            end
-        end
-    end
-
-    if AlertFrame then
-        AlertFrame:UnregisterAllEvents()
-        AlertFrame:Hide()
-        if not AlertFrame.ChatterNatterMinimalistHooked then
-            AlertFrame:HookScript("OnShow", function(self)
-                if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
-            end)
-            AlertFrame.ChatterNatterMinimalistHooked = true
-        end
-    end
-
-    if UIErrorsFrame then
-        UIErrorsFrame:UnregisterAllEvents()
-        UIErrorsFrame:Hide()
-        if not UIErrorsFrame.ChatterNatterMinimalistHooked then
-            UIErrorsFrame:HookScript("OnShow", function(self)
-                if ChatterNatter:GetSetting("enableMinimalistMode") then self:Hide() end
-            end)
-            UIErrorsFrame.ChatterNatterMinimalistHooked = true
-        end
-    end
-end
-
--- Returns true once per-frame buttons have been created.
-function MinimalistMode:IsButtonBarVisible()
-    return customTabBar == true
+    self:ApplyChatButtons()
 end
 
 -- Create a settings cog and copy button parented directly to each chat frame.
--- Parenting to the frame means they move with it for free — no anchor management.
+-- Parenting to the frame means they move with it for free - no anchor management.
 function MinimalistMode:CreateCustomTabBar()
     if customTabBar then return end
     customTabBar = true
@@ -547,8 +344,8 @@ function MinimalistMode:CreateCustomTabBar()
     local count = (NUM_CHAT_WINDOWS and NUM_CHAT_WINDOWS > 0) and NUM_CHAT_WINDOWS or 10
     for i = 1, count do
         local cf = _G["ChatFrame" .. i]
-        if cf and not cf._cnButtonsCreated then
-            cf._cnButtonsCreated = true
+        if cf and not ChatterNatter.GetMark(cf, "_cnButtonsCreated") then
+            ChatterNatter.SetMark(cf, "_cnButtonsCreated", true)
 
             local settingsBtn = MakeButton(cf, "ChatterNatter Settings",
                 "Interface\\Buttons\\UI-OptionsButton",
@@ -556,7 +353,7 @@ function MinimalistMode:CreateCustomTabBar()
                     if ChatterNatter.UI then ChatterNatter.UI:ToggleSettings() end
                 end)
             settingsBtn:SetPoint("TOPRIGHT", cf, "TOPRIGHT", -2, -2)
-            cf._cnSettingsBtn = settingsBtn
+            ChatterNatter.SetMark(cf, "_cnSettingsBtn", settingsBtn)
 
             local copyBtn = MakeButton(cf, "Copy Chat",
                 "Interface\\Buttons\\UI-GuildButton-PublicNote-Up",
@@ -566,16 +363,17 @@ function MinimalistMode:CreateCustomTabBar()
                     end
                 end)
             copyBtn:SetPoint("RIGHT", settingsBtn, "LEFT", -GAP, 0)
-            cf._cnCopyBtn = copyBtn
+            ChatterNatter.SetMark(cf, "_cnCopyBtn", copyBtn)
 
             if not ChatterNatter:GetSetting("useCopyFeature") then
                 copyBtn:Hide()
             end
 
             cf:HookScript("OnShow", function()
-                if cf._cnSettingsBtn then cf._cnSettingsBtn:Show() end
-                if cf._cnCopyBtn and ChatterNatter:GetSetting("useCopyFeature") then
-                    cf._cnCopyBtn:Show()
+                if ChatterNatter:GetSetting("enableMinimalistMode") == false then return end
+                if ChatterNatter.GetMark(cf, "_cnSettingsBtn") then ChatterNatter.GetMark(cf, "_cnSettingsBtn"):Show() end
+                if ChatterNatter.GetMark(cf, "_cnCopyBtn") and ChatterNatter:GetSetting("useCopyFeature") then
+                    ChatterNatter.GetMark(cf, "_cnCopyBtn"):Show()
                 end
             end)
         end
@@ -592,15 +390,12 @@ function MinimalistMode:UpdateTabStripBackgrounds()
     end
 end
 
--- No-op: buttons are parented to their frames and move automatically.
-function MinimalistMode:ReanchorTabBarToActiveFrame()
-end
-
 function MinimalistMode:PositionDefaultTabs()
+    if SecureClient() then return end -- TabOverlays draws tabs there
     local active   = GetActiveChatFrame()
     local activeId = active and active.GetID and active:GetID()
 
-    local skin       = ChatterNatter.Skins and ChatterNatter.Skins.GetCurrent and ChatterNatter.Skins:GetCurrent()
+    local skin       = ChatterNatter.Skins:GetCurrent()
     local useFlatTabs = skin and skin.applyTab
 
     for i = 1, NUM_CHAT_WINDOWS do
@@ -649,6 +444,7 @@ function MinimalistMode:PositionDefaultTabs()
 end
 
 function MinimalistMode:UpdateCustomTabBar()
+    if ChatterNatter:GetSetting("enableMinimalistMode") == false then return end
     if not customTabBar then return end
 
     self:UpdateTabStripBackgrounds()
@@ -657,13 +453,18 @@ function MinimalistMode:UpdateCustomTabBar()
     local showCopy = ChatterNatter:GetSetting("useCopyFeature")
     for i = 1, NUM_CHAT_WINDOWS do
         local cf = _G["ChatFrame" .. i]
-        if cf and cf._cnCopyBtn then
-            if showCopy then cf._cnCopyBtn:Show() else cf._cnCopyBtn:Hide() end
+        if cf and ChatterNatter.GetMark(cf, "_cnSettingsBtn") then
+            ChatterNatter.GetMark(cf, "_cnSettingsBtn"):Show()
+        end
+        if cf and ChatterNatter.GetMark(cf, "_cnCopyBtn") then
+            if showCopy then ChatterNatter.GetMark(cf, "_cnCopyBtn"):Show() else ChatterNatter.GetMark(cf, "_cnCopyBtn"):Hide() end
         end
     end
 
     local glowEnabled = ChatterNatter:GetSetting("enableMinimalistTabGlow") ~= false
-    if glowEnabled then
+    if SecureClient() then
+        -- glow is drawn by TabOverlays
+    elseif glowEnabled then
         local active   = GetActiveChatFrame()
         local activeId = active and active.GetID and active:GetID()
         local r, g, b  = GetSkinAccent()
@@ -687,6 +488,7 @@ function MinimalistMode:UpdateCustomTabBar()
 end
 
 function MinimalistMode:HookTabAlerts()
+    if SecureClient() then return end -- TabOverlays reads the flash itself
     for i = 1, NUM_CHAT_WINDOWS do
         local tab = _G["ChatFrame" .. i .. "Tab"]
         if tab and not tab.ChatterNatter_AlertHooked and tab.glow then
@@ -701,19 +503,6 @@ function MinimalistMode:HookTabAlerts()
     end
 end
 
-function MinimalistMode:DestroyCustomTabBar()
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local cf = _G["ChatFrame" .. i]
-        if cf then
-            if cf._cnSettingsBtn then cf._cnSettingsBtn:Hide() end
-            if cf._cnCopyBtn     then cf._cnCopyBtn:Hide()     end
-        end
-    end
-    for _, tex in pairs(tabStripBackgrounds) do
-        if tex and tex.Hide then tex:Hide() end
-    end
-end
-
 function MinimalistMode:SimplifyChatAppearance()
     for i = 1, NUM_CHAT_WINDOWS do
         local cf = _G["ChatFrame" .. i]
@@ -722,18 +511,6 @@ function MinimalistMode:SimplifyChatAppearance()
             cf:SetFading(false)
         end
     end
-end
-
-function MinimalistMode:DisableMinimalistMode()
-    self:RemoveChatFrameMargins()
-    self:RestoreChatFrameDecorations()
-    self:RestoreUIElements()
-    self:RestoreChatAppearance()
-    self:UnhookAlertFrameSystem()
-    hiddenElements = {}
-    -- Buttons stay visible permanently
-    self:CreateCustomTabBar()
-    self:UpdateCustomTabBar()
 end
 
 function MinimalistMode:UnhookAlertFrameSystem()
@@ -746,11 +523,12 @@ function MinimalistMode:RestoreChatFrameDecorations()
         local el = _G[name]
         if el and shown then el:Show() end
     end
+    if SecureClient() then return end
     for i = 1, NUM_CHAT_WINDOWS do
         local tab = _G["ChatFrame" .. i .. "Tab"]
         if tab then
-            if tab.ChatterNatter_OriginalAlpha then
-                tab:SetAlpha(tab.ChatterNatter_OriginalAlpha)
+            if ChatterNatter.GetMark(tab, "ChatterNatter_OriginalAlpha") then
+                tab:SetAlpha(ChatterNatter.GetMark(tab, "ChatterNatter_OriginalAlpha"))
             end
             if tab:GetNormalTexture()    then tab:GetNormalTexture():SetAlpha(1)    end
             if tab:GetHighlightTexture() then tab:GetHighlightTexture():SetAlpha(1) end
@@ -771,41 +549,42 @@ end
 function MinimalistMode:RestoreUIElements()
     for name, shown in pairs(hiddenElements) do
         local el = _G[name]
-        if el then
-            if el.ChatterNatterMinimalistHooked then
-                el:SetScript("OnShow", nil)
-                el.ChatterNatterMinimalistHooked = nil
-            end
-            if shown then el:Show() end
-        end
+        -- Our OnShow hooks (HookScript) stay: they check the setting and do
+        -- nothing once minimalist mode is off. Clearing them with
+        -- SetScript("OnShow", nil) used to wipe Blizzard's own OnShow too.
+        if el and shown then el:Show() end
     end
 
-    if AlertFrame and AlertFrame.ChatterNatterMinimalistHooked then
-        AlertFrame:SetScript("OnShow", nil)
-        AlertFrame.ChatterNatterMinimalistHooked = nil
-    end
-
-    if UIErrorsFrame and UIErrorsFrame.ChatterNatterMinimalistHooked then
-        UIErrorsFrame:SetScript("OnShow", nil)
-        UIErrorsFrame.ChatterNatterMinimalistHooked = nil
-        if UIErrorsFrame.RegisterEvent then
-            UIErrorsFrame:RegisterEvent("UI_ERROR_MESSAGE")
-            UIErrorsFrame:RegisterEvent("UI_INFO_MESSAGE")
-        end
-    end
+    ForEachChatButton(RestoreElement)
 end
 
 function MinimalistMode:RestoreChatAppearance()
-    for i = 1, NUM_CHAT_WINDOWS do
-        local cf = _G["ChatFrame" .. i]
-        if cf then
-            cf:SetAlpha(1)
-            cf:SetFading(true)
-            cf:SetTimeVisible(120)
-        end
+    for cf, original in pairs(originalAppearance) do
+        cf:SetAlpha(original.alpha)
+        cf:SetFading(original.fading)
+        cf:SetTimeVisible(original.time)
     end
+    wipe(originalAppearance)
 end
 
 function MinimalistMode:RefreshAll()
-    self:EnableMinimalistMode()
+    if ChatterNatter:GetSetting("enableMinimalistMode") ~= false then
+        self:EnableMinimalistMode()
+    elseif self.active then
+        self.active = false
+        self:RemoveChatFrameMargins()
+        self:RestoreChatFrameDecorations()
+        self:RestoreUIElements()
+        self:RestoreChatAppearance()
+        wipe(hiddenElements)
+        for i = 1, NUM_CHAT_WINDOWS do
+            local cf = _G["ChatFrame" .. i]
+            if cf then
+                for _, key in ipairs({ "_cnSettingsBtn", "_cnCopyBtn" }) do
+                    local button = ChatterNatter.GetMark(cf, key)
+                    if button then button:Hide() end
+                end
+            end
+        end
+    end
 end

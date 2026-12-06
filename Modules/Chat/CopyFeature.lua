@@ -1,21 +1,12 @@
 local addonName, ChatterNatter = ...
 
---- Copy Feature Module (Simplified)
+-- Copy Feature Module (Simplified)
 -- Implements the copy chat functionality via the micro bar button only.
 
 local CopyFeature = {}
 
 local function IsInCombat()
-    if ChatterNatter and ChatterNatter.Performance and ChatterNatter.Performance.IsInCombatLockdown then
-        return ChatterNatter.Performance:IsInCombatLockdown()
-    end
-    if InCombatLockdown then
-        return InCombatLockdown()
-    end
-    if UnitAffectingCombat then
-        return UnitAffectingCombat("player") or false
-    end
-    return false
+    return ChatterNatter.Performance:IsInCombatLockdown()
 end
 
 function CopyFeature:AfterCombat(workFunc)
@@ -45,20 +36,21 @@ function CopyFeature:AfterCombat(workFunc)
     end)
 end
 
---- Initialize Copy Feature
+-- Initialize Copy Feature
 function CopyFeature:Initialize()
     self:RefreshAll()
 end
 
---- Register this module
+-- Register this module
 ChatterNatter:RegisterModule("CopyFeature", CopyFeature)
 
---- Create the copy chat frame
+-- Create the copy chat frame
 function CopyFeature:CreateCopyChatFrame()
     if ChatterNatter.copyFrame then return end
 
+    local FRAME_W, FRAME_H = 600, 440
     local frame = CreateFrame("Frame", "ChatterNatterCopyFrame", UIParent, "BackdropTemplate")
-    frame:SetSize(500, 400)
+    frame:SetSize(FRAME_W, FRAME_H)
     frame:SetPoint("CENTER")
     frame:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
@@ -82,13 +74,15 @@ function CopyFeature:CreateCopyChatFrame()
     title:SetPoint("TOPLEFT", 16, -16)
     title:SetText("ChatterNatter - Copy Chat")
 
+    -- Footer line: combat hint, or "selected - press Ctrl+C" after Copy.
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    hint:SetPoint("BOTTOMLEFT", 20, 16)
     hint:SetText("|cffffd100In combat: click the box, then press Ctrl+C|r")
     hint:Hide()
 
+    -- Fixed row under the title (never anchored to the hint, which hides).
     local searchLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    searchLabel:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -10)
+    searchLabel:SetPoint("TOPLEFT", 20, -50)
     searchLabel:SetText("Find:")
 
     local searchBox = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
@@ -109,18 +103,45 @@ function CopyFeature:CreateCopyChatFrame()
     local closeButton = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
     closeButton:SetPoint("TOPRIGHT", -4, -4)
 
+    -- Text area: a dark inset panel below the Find row, above the footer.
+    local textBg = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+    textBg:SetPoint("TOPLEFT", 16, -78)
+    textBg:SetPoint("BOTTOMRIGHT", -16, 34)
+    textBg:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    textBg:SetBackdropColor(0, 0, 0, 0.55)
+    textBg:SetBackdropBorderColor(0.3, 0.3, 0.3, 1)
+
     local scrollFrame = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 16, -60)
-    scrollFrame:SetPoint("BOTTOMRIGHT", -36, 16)
+    scrollFrame:SetPoint("TOPLEFT", textBg, "TOPLEFT", 6, -6)
+    scrollFrame:SetPoint("BOTTOMRIGHT", textBg, "BOTTOMRIGHT", -26, 6)
 
     local editBox = CreateFrame("EditBox", nil, scrollFrame)
     editBox:SetMultiLine(true)
     editBox:SetFontObject(ChatFontNormal)
-    editBox:SetWidth(scrollFrame:GetWidth())
-    editBox:SetHeight(400)
+    -- The scroll frame has no resolved size yet (frame is hidden and not laid
+    -- out), so GetWidth() returns 0 here. A zero-width multiline EditBox
+    -- renders no text at all; use the known inner width and resync on resize.
+    editBox:SetWidth(FRAME_W - 16 - 16 - 6 - 26)
+    editBox:SetHeight(FRAME_H)
     editBox:SetAutoFocus(false)
+    editBox:EnableMouse(true)
+    if editBox.SetMaxLetters then editBox:SetMaxLetters(0) end -- 0 = unlimited
+    if editBox.SetMaxBytes then editBox:SetMaxBytes(0) end
+    editBox:SetTextColor(1, 1, 1, 1)
     editBox:SetScript("OnEscapePressed", function() frame:Hide() end)
     scrollFrame:SetScrollChild(editBox)
+    scrollFrame:SetScript("OnSizeChanged", function(self, w)
+        if w and w > 0 then editBox:SetWidth(w) end
+    end)
+    -- Clicking empty space below the text should still focus the box
+    scrollFrame:EnableMouse(true)
+    scrollFrame:SetScript("OnMouseDown", function()
+        pcall(editBox.SetFocus, editBox)
+    end)
 
     -- Smart text selection
     -- Double-click: select word, Triple-click: select line
@@ -128,7 +149,6 @@ function CopyFeature:CreateCopyChatFrame()
     editBox:HookScript("OnMouseDown", function(self)
         local clickTime = GetTime()
 
-        -- Check if this is a multi-click
         if clickTime - clicks[#clicks] < 0.5 then
             local pattern = "[%s%p]" -- Whitespace or punctuation
             local cursorPosition = self:GetCursorPosition()
@@ -179,12 +199,18 @@ function CopyFeature:CreateCopyChatFrame()
     copyButton:SetPoint("TOPRIGHT", -40, -15)
     copyButton:SetSize(80, 22)
     copyButton:SetText("Copy")
+    copyButton:SetText("Select All")
+    copyButton:SetWidth(96)
     copyButton:SetScript("OnClick", function()
         if editBox:GetText() and editBox:GetText() ~= "" then
             pcall(editBox.HighlightText, editBox)
             if not IsInCombat() then
                 pcall(editBox.SetFocus, editBox)
+                hint:SetText("|cff33ff99All text selected - press Ctrl+C to copy|r")
+            else
+                hint:SetText("|cffffd100In combat: click the box, then press Ctrl+C|r")
             end
+            hint:Show()
         end
     end)
 
@@ -271,19 +297,20 @@ function CopyFeature:CreateCopyChatFrame()
     end)
 
     frame.editBox = editBox
+    frame.scrollFrame = scrollFrame
     frame.combatHint = hint
     frame.searchBox = searchBox
     ChatterNatter.copyFrame = frame
 end
 
---- Strip color codes and hyperlink markup from a chat message string
+-- Strip color codes and hyperlink markup from a chat message string
 local function CleanupHyperlinks(text)
     if not text then return "" end
 
     local substitutions = {
         {"%f[|]|K.-%f[|]|k", "???"}, -- Encrypted text
         {"%f[|]|W.-%f[|]|w", "???"}, -- Whisper target
-        {"%f[|]|T.-%f[|]|t", "???"}, -- Textures
+        {"%f[|]|T.-%f[|]|t", ""}, -- Textures (icons) are left out
         {"%f[|]|A:Professions%-ChatIcon%-Quality%-Tier(%d):.-%f[|]|a", "%1*"}, -- Profession quality
         {"%f[|]|A.-%f[|]|a", "???"}, -- Atlas textures
         {"%f[|]|H.-%f[|]|h(.-)%f[|]|h", "%1"} -- Hyperlinks (extract visible text)
@@ -304,17 +331,38 @@ local function CleanupHyperlinks(text)
     return text
 end
 
---- Get the text content of a chat frame
+-- Get the text content of a chat frame
 function CopyFeature:GetChatText(frame)
     local text = ""
 
-    -- First, try using MessageStorage if available and enabled
+    -- Retail/Forever with the display engine: copy exactly what is on screen
+    -- (our layer, already abbreviated and timestamped). Protected lines are
+    -- skipped.
+    local engine = ChatterNatter.DisplayEngine
+    if frame and engine and engine.GetDisplayedLines then
+        local lines = engine:GetDisplayedLines(frame)
+        -- An empty layer (not filled yet) falls through instead of showing
+        -- "no messages".
+        if lines and #lines > 0 then
+            for i = 1, #lines do
+                lines[i] = CleanupHyperlinks(lines[i])
+            end
+            return table.concat(lines, "\n")
+        end
+    end
+
+    -- ChatterNatter's message log, with timestamps when chat shows them
+    -- ("Include timestamps when copying" can strip them afterwards).
     if ChatterNatter.MessageStorage and ChatterNatter:GetSetting("storeMessages") then
-        text = ChatterNatter.MessageStorage:GetMessageText(frame, 500, false)
+        local withStamps = ChatterNatter:GetSetting("showTimestamps") ~= false
+        text = ChatterNatter.MessageStorage:GetMessageText(frame, 500, withStamps)
         if text and text ~= "" then
             return text
         end
     end
+
+    local isSecret = ChatterNatter.SafeText and function(v) return ChatterNatter.SafeText:IsSecret(v) end
+        or function() return false end
 
     if frame then
         local hasGetNumMessages = false
@@ -330,13 +378,15 @@ function CopyFeature:GetChatText(frame)
         if hasGetNumMessages and hasGetMessageInfo then
             local success, numMessages = pcall(function() return frame:GetNumMessages() end)
             if success and numMessages and numMessages > 0 then
+                local out = {}
                 for i = 1, numMessages do
                     local msgSuccess, msg = pcall(function() return frame:GetMessageInfo(i) end)
-                    if msgSuccess and msg then
-                        msg = CleanupHyperlinks(msg)
-                        text = text .. msg .. "\n"
+                    -- Protected (secret) lines cannot be read as text: skip.
+                    if msgSuccess and msg and not isSecret(msg) and type(msg) == "string" then
+                        out[#out + 1] = CleanupHyperlinks(msg)
                     end
                 end
+                text = table.concat(out, "\n")
             end
         end
     end
@@ -344,7 +394,70 @@ function CopyFeature:GetChatText(frame)
     return text
 end
 
---- Open the copy dialog populated with text from the given chat frame
+-- Make text safe for an EditBox: any leftover/malformed escape sequence
+-- ("|x...") can stop the whole box from rendering, so strip every escape
+-- code that survived CleanupHyperlinks while keeping typed pipes ("||").
+local function SanitizeForEditBox(text)
+    if type(text) ~= "string" then return "" end
+    text = text:gsub("||", "\1")      -- protect literal (escaped) pipes
+    -- Grammar codes Blizzard's text renders itself:
+    --   "|4day:days;" picks singular/plural from the number before it
+    --   ("0 |4day:days;" -> "0 days"), "|1a;an;" picks by the next word.
+    text = text:gsub("(%d+)(%s*)|4([^:;|]*):([^;|]*);", function(n, sp, one, many)
+        return n .. sp .. (tonumber(n) == 1 and one or many)
+    end)
+    text = text:gsub("|4[^:;|]*:([^;|]*);", "%1")
+    text = text:gsub("|1([^;|]*);([^;|]*);", "%2")
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", "")
+    text = text:gsub("|C%x%x%x%x%x%x%x%x", "")
+    text = text:gsub("|%a", "")        -- any other single-letter code
+    text = text:gsub("|", "")          -- lone pipes
+    text = text:gsub("\1", "||")
+    return text
+end
+
+-- Lua pattern matching a timestamp written with the chosen strftime format,
+-- e.g. "[%H:%M]" -> "%[%d%d:%d%d%]".
+local STAMP_CODES = {
+    H = "%d%d", M = "%d%d", S = "%d%d", I = "%d%d", p = "[AaPp][Mm]",
+    X = "%d%d:%d%d:%d%d", R = "%d%d:%d%d", T = "%d%d:%d%d:%d%d",
+}
+local function StampPattern(fmt)
+    local out, i = {}, 1
+    while i <= #fmt do
+        local c = fmt:sub(i, i)
+        if c == "%" and i < #fmt then
+            local code = fmt:sub(i + 1, i + 1)
+            out[#out + 1] = STAMP_CODES[code] or ".-"
+            i = i + 2
+        else
+            if c:match("[%^%$%(%)%%%.%[%]%*%+%-%?]") then c = "%" .. c end
+            out[#out + 1] = c
+            i = i + 1
+        end
+    end
+    return "^" .. table.concat(out) .. "%s*"
+end
+
+-- Remove ChatterNatter's timestamp from the start of every line.
+local function StripTimestamps(text)
+    local fmt = ChatterNatter:GetSetting("timestampFormat") or "[%H:%M]"
+    local ok, pattern = pcall(StampPattern, fmt)
+    if not ok then return text end
+    local lines = {}
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        lines[#lines + 1] = (line:gsub(pattern, "", 1))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function Debug(...)
+    if ChatterNatter:GetSetting("debug") then
+        print("|cff33ff99ChatterNatter Copy:|r", ...)
+    end
+end
+
+-- Open the copy dialog populated with text from the given chat frame
 function CopyFeature:OpenForFrame(chatFrame)
     if not ChatterNatter:GetSetting("useCopyFeature") then return end
     if not chatFrame then return end
@@ -352,36 +465,58 @@ function CopyFeature:OpenForFrame(chatFrame)
     if not ChatterNatter.copyFrame then
         self:CreateCopyChatFrame()
     end
-    if not ChatterNatter.copyFrame then return end
+    local cframe = ChatterNatter.copyFrame
+    if not cframe then return end
+    local editBox = cframe.editBox
 
-    local text = self:GetChatText(chatFrame)
-    if text and text ~= "" and text ~= "\n" then
-        ChatterNatter.copyFrame.editBox:SetText(text)
-        ChatterNatter.copyFrame:Show()
-        if ChatterNatter.copyFrame.combatHint then
-            if IsInCombat() then
-                ChatterNatter.copyFrame.combatHint:Show()
-            else
-                ChatterNatter.copyFrame.combatHint:Hide()
-            end
+    local ok, text = pcall(self.GetChatText, self, chatFrame)
+    if not ok then
+        Debug("GetChatText error:", tostring(text))
+        text = nil
+    end
+    text = SanitizeForEditBox(text)
+    if ChatterNatter:GetSetting("copyIncludeTimestamps") == false then
+        local okStrip, stripped = pcall(StripTimestamps, text)
+        if okStrip and type(stripped) == "string" then text = stripped end
+    end
+    local hasText = text:find("%S") ~= nil
+    if not hasText then
+        text = "No chat messages found in this window.\n\nThis may happen if:\n- The chat window is empty\n- Message storage is disabled\n- The chat frame hasn't received any messages yet"
+    end
+    Debug("frame", chatFrame:GetName() or "?", "chars", #text, "hasText", tostring(hasText))
+
+    -- Show first so the scroll frame has a real size, then fit the box to it.
+    cframe:Show()
+    local w = cframe.scrollFrame and cframe.scrollFrame:GetWidth() or 0
+    if w and w > 0 then editBox:SetWidth(w) end
+
+    editBox:SetText(text)
+    pcall(editBox.SetCursorPosition, editBox, 0)
+    if cframe.scrollFrame then
+        pcall(cframe.scrollFrame.SetVerticalScroll, cframe.scrollFrame, 0)
+    end
+
+    if cframe.combatHint then
+        if hasText and IsInCombat() then
+            cframe.combatHint:SetText("|cffffd100In combat: click the box, then press Ctrl+C|r")
+            cframe.combatHint:Show()
+        elseif hasText then
+            cframe.combatHint:SetText("|cffaaaaaaSelect text with the mouse, or click Select All, then Ctrl+C|r")
+            cframe.combatHint:Show()
+        else
+            cframe.combatHint:Hide()
         end
-        pcall(ChatterNatter.copyFrame.editBox.HighlightText, ChatterNatter.copyFrame.editBox)
-        if not IsInCombat() then
-            pcall(ChatterNatter.copyFrame.editBox.SetFocus, ChatterNatter.copyFrame.editBox)
-        end
-    else
-        if ChatterNatter:GetSetting("debug") then
-            print("|cffff0000ChatterNatter:|r Copy: No text found for " .. (chatFrame:GetName() or "unknown frame"))
-        end
-        ChatterNatter.copyFrame.editBox:SetText("No chat messages found in this window.\n\nThis may happen if:\n- The chat window is empty\n- Message storage is disabled\n- The chat frame hasn't received any messages yet")
-        ChatterNatter.copyFrame:Show()
-        if ChatterNatter.copyFrame.combatHint then
-            ChatterNatter.copyFrame.combatHint:Hide()
-        end
+    end
+
+    -- No select-all on open: a fully highlighted box is hard to read.
+    -- Focus it (out of combat) so a mouse selection + Ctrl+C just works.
+    if hasText and not IsInCombat() then
+        pcall(editBox.SetFocus, editBox)
+        pcall(editBox.HighlightText, editBox, 0, 0)
     end
 end
 
---- Refresh (called when settings change)
+-- Refresh (called when settings change)
 function CopyFeature:RefreshAll()
     if IsInCombat() then
         if self._pendingRefreshAll then return end
@@ -398,8 +533,8 @@ function CopyFeature:RefreshAll()
     -- Show/hide the per-frame copy buttons (created by MinimalistMode)
     for i = 1, (NUM_CHAT_WINDOWS or 10) do
         local cf = _G["ChatFrame" .. i]
-        if cf and cf._cnCopyBtn then
-            if enabled then cf._cnCopyBtn:Show() else cf._cnCopyBtn:Hide() end
+        if cf and ChatterNatter.GetMark(cf, "_cnCopyBtn") then
+            if enabled then ChatterNatter.GetMark(cf, "_cnCopyBtn"):Show() else ChatterNatter.GetMark(cf, "_cnCopyBtn"):Hide() end
         end
     end
 

@@ -13,7 +13,6 @@ end
 function SmoothScrolling:EnableSmoothScrolling(chatFrame)
     if not chatFrame then return end
 
-    -- Create smooth scroll animation
     if not chatFrame.smoothScrollFrame then
         chatFrame.smoothScrollFrame = CreateFrame("Frame")
         chatFrame.smoothScrollTarget = 0
@@ -73,7 +72,6 @@ function SmoothScrolling:OnUpdate(chatFrame, elapsed)
     local diff = target - current
     local step = diff * (elapsed / SMOOTH_DURATION)
 
-    -- Apply scroll
     if math.abs(diff) < 0.1 then
         -- Close enough, snap to target
         chatFrame.smoothScrollCurrent = target
@@ -97,11 +95,14 @@ function SmoothScrolling:RefreshAll()
             end
         end
     else
-        -- Restore default scrolling
+        -- Stop the animation only. Do NOT disable the mouse wheel: that broke
+        -- wheel scrolling on every chat frame (including ones smooth scrolling
+        -- never touched, and the display engine's wheel on Retail/Forever).
+        -- A frame that had smooth scrolling keeps its handler, which already
+        -- falls back to plain ScrollUp/ScrollDown while the setting is off.
         for i = 1, NUM_CHAT_WINDOWS do
             local chatFrame = _G["ChatFrame" .. i]
             if chatFrame then
-                chatFrame:EnableMouseWheel(false)
                 if chatFrame.smoothScrollFrame then
                     chatFrame.smoothScrollFrame:SetScript("OnUpdate", nil)
                 end

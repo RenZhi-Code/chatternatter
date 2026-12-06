@@ -3,8 +3,35 @@ local addonName, ChatterNatter = ...
 local KeywordHighlighting = {}
 ChatterNatter:RegisterModule("KeywordHighlighting", KeywordHighlighting)
 
--- Default keywords to highlight (player name is always included)
-local DEFAULT_KEYWORDS = {}
+-- Weak keys let removed/replaced keyword settings be collected. Check the
+-- values as well: the colour picker edits settings without refreshing us.
+local compiledKeywords = setmetatable({}, { __mode = "k" })
+
+local function CompileKeyword(info)
+    local color = info.color
+    local r = color and type(color[1]) == "number" and color[1] or 1
+    local g = color and type(color[2]) == "number" and color[2] or 1
+    local b = color and type(color[3]) == "number" and color[3] or 1
+    local cached = compiledKeywords[info]
+    if cached and cached.text == info.text and cached.r == r and cached.g == g and cached.b == b then
+        return cached
+    end
+    local parts = {}
+    for i = 1, #info.text do
+        local char = info.text:sub(i, i)
+        parts[i] = char:match("%a") and ("[" .. char:lower() .. char:upper() .. "]")
+            or char:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+    end
+    local colorStr = string.format("|cff%02x%02x%02x",
+        math.floor(r * 255), math.floor(g * 255), math.floor(b * 255))
+    cached = {
+        text = info.text, r = r, g = g, b = b,
+        pattern = "%f[%w](" .. table.concat(parts) .. ")%f[%W]",
+        replacement = colorStr .. "%1|r",
+    }
+    compiledKeywords[info] = cached
+    return cached
+end
 
 -- Flag to suppress sounds during history restoration
 KeywordHighlighting.suppressSounds = false
@@ -14,7 +41,6 @@ function KeywordHighlighting:Initialize()
 end
 
 function KeywordHighlighting:LoadKeywords()
-    -- Initialize keywords database
     ChatterNatterDB.keywords = ChatterNatterDB.keywords or {}
 
     -- Always include player name
@@ -61,53 +87,35 @@ function KeywordHighlighting:ProcessKeywords(text)
     -- Protect hyperlinks from keyword replacement by substituting them with placeholders.
     -- Without this, keyword patterns match inside |Hplayer:Name-Realm:...|h link data,
     -- inserting color codes that break WoW's hyperlink parser.
-    local protected = {}
-    local processedText = text:gsub("(|H[^|]+|h.-|h)", function(link)
-        local idx = #protected + 1
-        protected[idx] = link
-        return "\0LINK" .. idx .. "\0"
-    end)
+    local protected
+    local processedText = text
+    if text:find("|H", 1, true) then
+        protected = {}
+        processedText = text:gsub("(|H[^|]+|h.-|h)", function(link)
+            local idx = #protected + 1
+            protected[idx] = link
+            return "\0LINK" .. idx .. "\0"
+        end)
+    end
 
     for keyword, info in pairs(ChatterNatterDB.keywords) do
         if info and info.text then
-            local keywordText = info.text
-
-            local caseInsensitivePattern = ""
-            for i = 1, #keywordText do
-                local char = keywordText:sub(i, i)
-                if char:match("%a") then
-                    caseInsensitivePattern = caseInsensitivePattern .. "[" .. char:lower() .. char:upper() .. "]"
-                else
-                    caseInsensitivePattern = caseInsensitivePattern .. char:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
-                end
+            local compiled = CompileKeyword(info)
+            local matches
+            processedText, matches = processedText:gsub(compiled.pattern, compiled.replacement)
+            if matches > 0 and info.sound and not KeywordHighlighting.suppressSounds
+                and keyword == (UnitName("player") or ""):lower() then
+                PlaySound(SOUNDKIT.TELL_MESSAGE)
             end
-
-            local color = info.color or {1, 1, 1, 1}
-            local r = type(color[1]) == "number" and color[1] or 1
-            local g = type(color[2]) == "number" and color[2] or 1
-            local b = type(color[3]) == "number" and color[3] or 1
-            local colorStr = string.format("|cff%02x%02x%02x",
-                math.floor(r * 255),
-                math.floor(g * 255),
-                math.floor(b * 255))
-
-            local pattern = "%f[%w](" .. caseInsensitivePattern .. ")%f[%W]"
-
-            local soundPlayed = false
-            processedText = processedText:gsub(pattern, function(matched)
-                if not soundPlayed and info.sound and keyword == (UnitName("player") or ""):lower() and not KeywordHighlighting.suppressSounds then
-                    PlaySound(SOUNDKIT.TELL_MESSAGE)
-                    soundPlayed = true
-                end
-                return colorStr .. matched .. "|r"
-            end)
         end
     end
 
     -- Restore protected hyperlinks
-    processedText = processedText:gsub("\0LINK(%d+)\0", function(idx)
-        return protected[tonumber(idx)] or ""
-    end)
+    if protected then
+        processedText = processedText:gsub("\0LINK(%d+)\0", function(idx)
+            return protected[tonumber(idx)] or ""
+        end)
+    end
 
     return processedText
 end
@@ -157,7 +165,6 @@ end
 function KeywordHighlighting:RefreshAll()
     if ChatterNatter:GetSetting("enableKeywordHighlighting") then
         self:LoadKeywords()
-        -- Register with central AddMessage processor system
         -- Priority 8 = runs BEFORE channel abbreviations (10) which add color codes
         -- that break word boundary matching
         ChatterNatter:RegisterAddMessageProcessor("KeywordHighlighting", function(text)

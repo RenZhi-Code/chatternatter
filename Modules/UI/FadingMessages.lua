@@ -1,11 +1,11 @@
 local addonName, ChatterNatter = ...
 
---- Fading Messages Module
+-- Fading Messages Module
 -- Makes chat messages fade out over time
 
 local FadingMessages = {}
 
---- Initialize Fading Messages
+-- Initialize Fading Messages
 function FadingMessages:Initialize()
     self:RefreshAll()
 end
@@ -42,5 +42,5 @@ function FadingMessages:DisableFading()
     end
 end
 
---- Register this module
+-- Register this module
 ChatterNatter:RegisterModule("FadingMessages", FadingMessages)

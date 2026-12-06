@@ -1,7 +1,7 @@
 local addonName, ChatterNatter = ...
 
 -- Constants for ChatterNatter
--- Centralized location for all magic numbers and configuration values
+-- Shared numbers and limits
 
 local Constants = {}
 ChatterNatter.Constants = Constants

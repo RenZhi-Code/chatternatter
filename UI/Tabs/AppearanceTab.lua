@@ -15,16 +15,7 @@ local SECTION_GAP      = 20
 local SLIDER_GAP       = 45
 local DROPDOWN_ROW     = 48   -- label (18) + dropdown (24) + gap (6)
 
-local function MakeScrollSection(parent)
-    local scrollFrame = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 0, 0)
-    scrollFrame:SetPoint("BOTTOMRIGHT", -20, 0)
-
-    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
-    scrollChild:SetSize(scrollFrame:GetWidth() - 20, 1)
-    scrollFrame:SetScrollChild(scrollChild)
-    return scrollFrame, scrollChild
-end
+local MakeScrollSection = UI.MakeScrollSection
 
 local function SectionTitle(parent, text, yOff)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -51,8 +42,12 @@ local function CreateSlider(scrollChild, yOffsetRef, name, labelText, minVal, ma
 
     if not slider.Text then
         slider.Text = slider:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        slider.Text:SetPoint("TOP", slider, "BOTTOM", 0, 0)
     end
+    -- The template puts the value above the slider's centre, where it runs
+    -- into the label. Show it to the right of the slider instead.
+    slider.Text:ClearAllPoints()
+    slider.Text:SetPoint("LEFT", slider, "RIGHT", 10, 0)
+    slider.Text:SetJustifyH("LEFT")
 
     slider:SetScript("OnValueChanged", function(self, value)
         if type(value) == "number" then
@@ -84,7 +79,7 @@ local function CreateSlider(scrollChild, yOffsetRef, name, labelText, minVal, ma
     return slider, label
 end
 
---- App: Font, Size & Opacity
+-- App: Font, Size & Opacity
 function UI:CreateApp_Font(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yOffset = -10
@@ -172,34 +167,6 @@ function UI:CreateApp_Font(parent)
     )
     yOffset = yRef[1]
 
-    local tabFontSlider = CreateSlider(scrollChild, yRef,
-        "ChatterNatterTabFontSlider",
-        "Chat Tab Font Size:",
-        8, 24, 1,
-        ChatterNatter:GetSetting("chatTabFontSize") or 12,
-        function(value)
-            ChatterNatter:SetSetting("chatTabFontSize", value)
-            if ChatterNatter.EnableTabStyle then
-                ChatterNatter:EnableTabStyle()
-            end
-            if ChatterNatter.MinimalistMode and ChatterNatter.MinimalistMode.UpdateCustomTabBar then
-                ChatterNatter.MinimalistMode:UpdateCustomTabBar()
-            end
-            if ChatterNatter and ChatterNatter.RefreshChatFrames then
-                ChatterNatter:RefreshChatFrames()
-            end
-            if C_Timer and ChatterNatter.EnableTabStyle then
-                C_Timer.After(0.05, function()
-                    if ChatterNatter.EnableTabStyle then
-                        ChatterNatter:EnableTabStyle()
-                    end
-                end)
-            end
-        end,
-        "8", "24"
-    )
-    yOffset = yRef[1]
-
     -- Background Opacity slider
     local opacitySlider = CreateSlider(scrollChild, yRef,
         "ChatterNatterOpacitySlider",
@@ -233,18 +200,27 @@ function UI:CreateApp_Font(parent)
     )
     yOffset = yRef[1]
 
+    local shadowCheck = CreateFrame("CheckButton", nil, scrollChild, "ChatConfigCheckButtonTemplate")
+    shadowCheck:SetPoint("TOPLEFT", LABEL_X, yOffset)
+    shadowCheck.Text:SetText("Text shadow")
+    shadowCheck:SetChecked(ChatterNatter:GetSetting("chatFontShadow") ~= false)
+    shadowCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("chatFontShadow", self:GetChecked() and true or false)
+        if ChatterNatter.RefreshChatFrames then ChatterNatter:RefreshChatFrames() end
+    end)
+    yOffset = yOffset - ROW_HEIGHT
+
     scrollChild:SetHeight(math.abs(yOffset) + 20)
 
     self.settingsControls = self.settingsControls or {}
     self.settingsControls.fontDropdown      = fontDropdown
     self.settingsControls.fontStyleDropdown = fontStyleDropdown
     self.settingsControls.fontSlider        = fontSlider
-    self.settingsControls.tabFontSlider     = tabFontSlider
     self.settingsControls.opacitySlider     = opacitySlider
     self.settingsControls.lineSpacingSlider = lineSpacingSlider
 end
 
---- App: Fading & Tag Style
+-- App: Fading & Tag Style
 function UI:CreateApp_Fading(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yRef = {-10}
@@ -278,6 +254,56 @@ function UI:CreateApp_Fading(parent)
             end
         end,
         "30", "300"
+    )
+
+    -- Whole chat window visibility
+    yRef[1] = yRef[1] - SECTION_GAP
+    SectionTitle(scrollChild, "Chat Window Visibility", yRef[1])
+    yRef[1] = yRef[1] - ROW_HEIGHT
+
+    local function RefreshVisibility()
+        if ChatterNatter.ChatVisibility and ChatterNatter.ChatVisibility.RefreshAll then
+            ChatterNatter.ChatVisibility:RefreshAll()
+        end
+    end
+
+    local idleCheck = CreateFrame("CheckButton", nil, scrollChild, "ChatConfigCheckButtonTemplate")
+    idleCheck:SetPoint("TOPLEFT", LABEL_X, yRef[1])
+    idleCheck.Text:SetText("Fade chat window when idle (hover or type to show)")
+    idleCheck:SetChecked(ChatterNatter:GetSetting("chatFadeWhenIdle"))
+    idleCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("chatFadeWhenIdle", self:GetChecked() and true or false)
+        RefreshVisibility()
+    end)
+    yRef[1] = yRef[1] - ROW_HEIGHT
+
+    local combatCheck = CreateFrame("CheckButton", nil, scrollChild, "ChatConfigCheckButtonTemplate")
+    combatCheck:SetPoint("TOPLEFT", LABEL_X, yRef[1])
+    combatCheck.Text:SetText("Hide chat window in combat (open the input box to show)")
+    combatCheck:SetChecked(ChatterNatter:GetSetting("chatHideInCombat"))
+    combatCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("chatHideInCombat", self:GetChecked() and true or false)
+        RefreshVisibility()
+    end)
+    yRef[1] = yRef[1] - ROW_HEIGHT
+
+    local idleSlider = CreateSlider(scrollChild, yRef,
+        "ChatterNatterIdleSecondsSlider",
+        "Fade after (seconds idle):",
+        5, 120, 5,
+        ChatterNatter:GetSetting("chatIdleSeconds") or 30,
+        function(value) ChatterNatter:SetSetting("chatIdleSeconds", value) end,
+        "5", "120"
+    )
+
+    local fadedSlider = CreateSlider(scrollChild, yRef,
+        "ChatterNatterFadedOpacitySlider",
+        "Faded opacity:",
+        0, 80, 5,
+        ChatterNatter:GetSetting("chatFadedOpacity") or 0,
+        function(value) ChatterNatter:SetSetting("chatFadedOpacity", value) end,
+        "0%", "80%",
+        function(val) return val .. "%" end
     )
 
     -- Tag Style
@@ -341,30 +367,245 @@ function UI:CreateApp_Fading(parent)
     self.settingsControls = self.settingsControls or {}
     self.settingsControls.fadingCheck       = fadingCheck
     self.settingsControls.fadeTimeSlider    = fadeTimeSlider
+    self.settingsControls.chatIdleCheck     = idleCheck
+    self.settingsControls.chatCombatCheck   = combatCheck
+    self.settingsControls.chatIdleSlider    = idleSlider
+    self.settingsControls.chatFadedSlider   = fadedSlider
     self.settingsControls.tagStyleDropdown  = tagStyleDropdown
     self.settingsControls.tsFormatDropdown  = tsFormatDropdown
 end
 
---- App: Input Box & Padding
+-- App: Input Box & Padding
+local function ApplyEditBox()
+    local ebs = ChatterNatter.EditBoxStyle
+    if ebs and ebs.Apply then ebs:Apply() end
+end
+
+local function SmallButton(parent, text, width)
+    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    btn:SetSize(width or 140, 22)
+    ChatterNatter.UI:StyleSidebarButton(btn)
+    local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    fs:SetPoint("CENTER")
+    fs:SetText(text)
+    btn.label = fs
+    return btn
+end
+
+-- Colour swatch bound to a {r,g,b} setting; re-applies the input box live.
+local function ColorSwatch(parent, settingKey, fr, fg, fb)
+    local swatch = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    swatch:SetSize(22, 22)
+    swatch:SetBackdrop({
+        bgFile   = "Interface\\ChatFrame\\ChatFrameBackground",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    swatch:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
+
+    local function Current()
+        local c = ChatterNatter:GetSetting(settingKey)
+        if type(c) == "table" and type(c.r) == "number" then return c.r, c.g, c.b end
+        return fr, fg, fb
+    end
+    local function Show(r, g, b) swatch:SetBackdropColor(r, g, b, 1) end
+    Show(Current())
+
+    swatch:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Click to change colour", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    swatch:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
+        GameTooltip:Hide()
+    end)
+    swatch:SetScript("OnClick", function()
+        local open = UI.OpenColorPicker
+        if not open then return end
+        local or_, og, ob = Current()
+        local function Set(r, g, b)
+            ChatterNatter:SetSetting(settingKey, { r = r, g = g, b = b })
+            Show(r, g, b)
+            ApplyEditBox()
+        end
+        open(or_, og, ob, Set, Set, function() Set(or_, og, ob) end)
+    end)
+    return swatch
+end
+
+local function MediaDropdown(scrollChild, yRef, labelText, kind, settingKey)
+    local label = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("TOPLEFT", LABEL_X, yRef[1])
+    label:SetText(labelText)
+    yRef[1] = yRef[1] - 20
+
+    local dd = ChatterNatter.Dropdown:Create(scrollChild, nil, DROPDOWN_WIDTH, {
+        defaultText = ChatterNatter:GetSetting(settingKey) or "None",
+        onChange = function(value)
+            ChatterNatter:SetSetting(settingKey, value)
+            ApplyEditBox()
+        end,
+    })
+    dd:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", DROPDOWN_X, yRef[1])
+
+    local items = {}
+    local names = ChatterNatter.MediaManager and ChatterNatter.MediaManager:GetMediaList(kind) or { "None" }
+    for _, name in ipairs(names) do
+        items[#items + 1] = { text = name, value = name }
+    end
+    ChatterNatter.Dropdown:SetItems(dd, items)
+    ChatterNatter.Dropdown:SetValue(dd, ChatterNatter:GetSetting(settingKey) or "None")
+    return dd
+end
+
+local function SettingSlider(scrollChild, yRef, name, labelText, minVal, maxVal, step, key, fallback, fmt)
+    local current = ChatterNatter:GetSetting(key)
+    if type(current) ~= "number" then current = fallback end
+    return CreateSlider(scrollChild, yRef, name, labelText, minVal, maxVal, step, current,
+        function(value)
+            ChatterNatter:SetSetting(key, value)
+            ApplyEditBox()
+        end,
+        nil, nil, fmt)
+end
+
+local function Px(v) return v .. "px" end
+local function Pct(v) return v .. "%" end
+
 function UI:CreateApp_Layout(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yRef = {-10}
+    local ebs = ChatterNatter.EditBoxStyle
 
+    -- Position & size
     SectionTitle(scrollChild, "Chat Input Box", yRef[1])
     yRef[1] = yRef[1] - ROW_HEIGHT
 
-    local inputBoxCheck = CreateFrame("CheckButton", nil, scrollChild, "ChatConfigCheckButtonTemplate")
-    inputBoxCheck:SetPoint("TOPLEFT", LABEL_X, yRef[1])
-    inputBoxCheck.Text:SetText("Move Input Box to Top of Chat Frame")
-    inputBoxCheck:SetChecked(ChatterNatter:GetSetting("inputBoxOnTop"))
-    inputBoxCheck:SetScript("OnClick", function(self)
-        ChatterNatter:SetSetting("inputBoxOnTop", self:GetChecked())
-        if ChatterNatter and ChatterNatter.RefreshChatFrames then
-            ChatterNatter:RefreshChatFrames()
+    local posLabel = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    posLabel:SetPoint("TOPLEFT", LABEL_X, yRef[1])
+    posLabel:SetText("Position:")
+    yRef[1] = yRef[1] - 20
+
+    local unlockBtn, resetPosBtn
+
+    local function UpdateCustomButtons()
+        local custom = ebs and ebs:GetPositionMode() == "CUSTOM"
+        if unlockBtn then
+            if custom then unlockBtn:Enable() else unlockBtn:Disable() end
+            unlockBtn:SetAlpha(custom and 1 or 0.4)
+            unlockBtn.label:SetText((ebs and ebs:IsUnlocked()) and "Lock Position" or "Unlock to Move")
+        end
+        if resetPosBtn then
+            if custom then resetPosBtn:Enable() else resetPosBtn:Disable() end
+            resetPosBtn:SetAlpha(custom and 1 or 0.4)
+        end
+    end
+
+    local posDropdown = ChatterNatter.Dropdown:Create(scrollChild, nil, DROPDOWN_WIDTH, {
+        defaultText = "Below chat window",
+        onChange = function(value)
+            ChatterNatter:SetSetting("editBoxPosition", value)
+            ChatterNatter:SetSetting("inputBoxOnTop", value == "TOP")
+            if value ~= "CUSTOM" and ebs and ebs:IsUnlocked() then
+                ebs:SetUnlocked(false)
+            end
+            ApplyEditBox()
+            UpdateCustomButtons()
+        end,
+    })
+    posDropdown:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", DROPDOWN_X, yRef[1])
+    ChatterNatter.Dropdown:SetItems(posDropdown, {
+        { text = "Below chat window", value = "BOTTOM" },
+        { text = "Above chat window", value = "TOP" },
+        { text = "Custom (drag anywhere)", value = "CUSTOM" },
+    })
+    yRef[1] = yRef[1] - DROPDOWN_ROW
+
+    unlockBtn = SmallButton(scrollChild, "Unlock to Move", 140)
+    unlockBtn:SetPoint("TOPLEFT", LABEL_X, yRef[1])
+    unlockBtn:SetScript("OnClick", function()
+        if not ebs then return end
+        ebs:SetUnlocked(not ebs:IsUnlocked())
+        UpdateCustomButtons()
+    end)
+    unlockBtn:SetScript("OnHide", function()
+        -- Leaving the page locks the anchor again.
+        if ebs and ebs:IsUnlocked() then
+            ebs:SetUnlocked(false)
+            UpdateCustomButtons()
         end
     end)
-    yRef[1] = yRef[1] - ROW_HEIGHT - SECTION_GAP
 
+    resetPosBtn = SmallButton(scrollChild, "Reset Position", 140)
+    resetPosBtn:SetPoint("LEFT", unlockBtn, "RIGHT", 10, 0)
+    resetPosBtn:SetScript("OnClick", function()
+        if ebs then ebs:ResetCustomPosition() end
+    end)
+    yRef[1] = yRef[1] - 22 - 18
+
+    ChatterNatter.Dropdown:SetValue(posDropdown, ebs and ebs:GetPositionMode() or "BOTTOM")
+    UpdateCustomButtons()
+
+    local gapSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBGapSlider",
+        "Distance from chat window (Above/Below):", -40, 80, 1, "editBoxGap", 4, Px)
+    local offXSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBOffsetXSlider",
+        "Horizontal offset (Above/Below):", -300, 300, 1, "editBoxOffsetX", 0, Px)
+    local widthSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBWidthSlider",
+        "Width:", 0, 1200, 5, "editBoxWidth", 0,
+        function(v) return v == 0 and "Match chat" or Px(v) end)
+    local heightSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBHeightSlider",
+        "Height:", 0, 60, 1, "editBoxHeight", 0,
+        function(v) return v == 0 and "Default" or Px(v) end)
+
+    yRef[1] = yRef[1] - SECTION_GAP + 10
+
+    -- Background & border
+    SectionTitle(scrollChild, "Input Box Background & Border", yRef[1])
+    yRef[1] = yRef[1] - ROW_HEIGHT
+
+    local styleCheck = CreateFrame("CheckButton", nil, scrollChild, "ChatConfigCheckButtonTemplate")
+    styleCheck:SetPoint("TOPLEFT", LABEL_X, yRef[1])
+    styleCheck.Text:SetText("Use custom background & border (replaces Blizzard's input box art)")
+    styleCheck:SetChecked(ChatterNatter:GetSetting("editBoxStyleEnabled") == true)
+    styleCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("editBoxStyleEnabled", self:GetChecked() and true or false)
+        ApplyEditBox()
+    end)
+    yRef[1] = yRef[1] - ROW_HEIGHT - 6
+
+    local bgDropdown = MediaDropdown(scrollChild, yRef, "Background:", "background", "editBoxBgTexture")
+    local bgSwatch = ColorSwatch(scrollChild, "editBoxBgColor", 0, 0, 0)
+    bgSwatch:SetPoint("LEFT", bgDropdown, "RIGHT", 10, 0)
+    yRef[1] = yRef[1] - DROPDOWN_ROW + 6
+
+    local bgAlphaSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBBgAlphaSlider",
+        "Background opacity:", 0, 100, 1, "editBoxBgAlpha", 60, Pct)
+
+    local borderDropdown = MediaDropdown(scrollChild, yRef, "Border:", "border", "editBoxBorderTexture")
+    local borderSwatch = ColorSwatch(scrollChild, "editBoxBorderColor", 0.3, 0.3, 0.3)
+    borderSwatch:SetPoint("LEFT", borderDropdown, "RIGHT", 10, 0)
+    yRef[1] = yRef[1] - DROPDOWN_ROW + 6
+
+    local borderAlphaSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBBorderAlphaSlider",
+        "Border opacity:", 0, 100, 1, "editBoxBorderAlpha", 100, Pct)
+    local borderSizeSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBBorderSizeSlider",
+        "Border size:", 1, 32, 1, "editBoxBorderSize", 1, Px)
+    local insetSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBInsetSlider",
+        "Background inset (inside the border):", 0, 16, 1, "editBoxBgInset", 0, Px)
+    local padSlider = SettingSlider(scrollChild, yRef, "ChatterNatterEBPaddingSlider",
+        "Frame padding (grow/shrink around the box):", -10, 20, 1, "editBoxPadding", 0, Px)
+
+    local mediaNote = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    mediaNote:SetPoint("TOPLEFT", LABEL_X, yRef[1] + 10)
+    mediaNote:SetWidth(420)
+    mediaNote:SetJustifyH("LEFT")
+    mediaNote:SetText("Backgrounds and borders from SharedMedia (LibSharedMedia-3.0) are listed when an addon providing them is loaded.")
+    yRef[1] = yRef[1] - 24 - SECTION_GAP
+
+    -- Chat frame layout (unchanged)
     SectionTitle(scrollChild, "Layout Settings", yRef[1])
     yRef[1] = yRef[1] - ROW_HEIGHT
 
@@ -403,7 +644,8 @@ function UI:CreateApp_Layout(parent)
     scrollChild:SetHeight(math.abs(yRef[1]) + 20)
 
     self.settingsControls = self.settingsControls or {}
-    self.settingsControls.inputBoxCheck  = inputBoxCheck
-    self.settingsControls.paddingSlider  = paddingSlider
-    self.settingsControls.marginSlider   = marginSlider
+    self.settingsControls.editBoxPosDropdown = posDropdown
+    self.settingsControls.editBoxStyleCheck  = styleCheck
+    self.settingsControls.paddingSlider      = paddingSlider
+    self.settingsControls.marginSlider       = marginSlider
 end

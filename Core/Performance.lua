@@ -12,15 +12,14 @@ local updateFrame = nil
 local afterCombatFrame = nil
 local afterCombatQueue = {}
 
--- Initialize performance system
 function Performance:Initialize()
     if not updateFrame then
         updateFrame = CreateFrame("Frame")
         updateFrame:Hide()
-        
+
         updateFrame:SetScript("OnUpdate", function(self, elapsed)
             self.accumulatedTime = (self.accumulatedTime or 0) + elapsed
-            
+
             -- Process pending work in batches
             if self.accumulatedTime >= 0.016 then  -- ~60fps
                 self.accumulatedTime = 0
@@ -37,7 +36,7 @@ function Performance:DeferWork(workFunc, priority)
     end
 
     priority = priority or 50
-    
+
     table.insert(pendingWork, {
         func = workFunc,
         priority = priority,
@@ -57,7 +56,7 @@ function Performance:ProcessPendingWork()
         end
         return
     end
-    
+
     local bestIndex = 1
     local bestPriority = pendingWork[1].priority or 50
     for i = 2, #pendingWork do
@@ -77,14 +76,12 @@ function Performance:ProcessPendingWork()
             end
         end
     end
-    
-    -- Hide frame if no more work
+
     if #pendingWork == 0 and updateFrame then
         updateFrame:Hide()
     end
 end
 
--- Check if we're in combat lockdown
 function Performance:IsInCombatLockdown()
     if InCombatLockdown then
         return InCombatLockdown()
@@ -103,7 +100,7 @@ function Performance:AfterCombat(workFunc)
     if InCombatLockdown then
         inCombat = InCombatLockdown()
     end
-    
+
     if not inCombat then
         -- Execute immediately
         local success, err = pcall(workFunc)
@@ -112,7 +109,7 @@ function Performance:AfterCombat(workFunc)
         end
         return
     end
-    
+
     table.insert(afterCombatQueue, workFunc)
 
     if not afterCombatFrame then
@@ -149,56 +146,6 @@ function Performance:AfterDelay(delay, workFunc)
     end
 end
 
-function Performance:DebouncedDelay(key, delay, workFunc)
-    if type(workFunc) ~= "function" then
-        return
-    end
-
-    if not self._debounceTokens then
-        self._debounceTokens = {}
-    end
-
-    self._debounceTokens[key] = (self._debounceTokens[key] or 0) + 1
-    local token = self._debounceTokens[key]
-
-    self:AfterDelay(delay, function()
-        if self._debounceTokens and self._debounceTokens[key] == token then
-            workFunc()
-        end
-    end)
-end
-
--- Batch process items (process N items per frame)
-function Performance:BatchProcess(items, processorFunc, batchSize, onComplete)
-    batchSize = batchSize or 10
-    local index = 1
-    
-    local function ProcessBatch()
-        local processed = 0
-        while index <= #items and processed < batchSize do
-            local success, err = pcall(processorFunc, items[index], index)
-            if not success and ChatterNatter:GetSetting("debug") then
-                print("|cffff0000ChatterNatter:|r Error in batch processor:", tostring(err))
-            end
-            index = index + 1
-            processed = processed + 1
-        end
-        
-        if index > #items then
-            -- All done
-            if onComplete then
-                pcall(onComplete)
-            end
-        else
-            -- Schedule next batch
-            Performance:DeferWork(ProcessBatch, 50)
-        end
-    end
-    
-    -- Start processing
-    Performance:DeferWork(ProcessBatch, 50)
-end
-
 -- Safe call with error handling
 function Performance:SafeCall(func, ...)
     local success, result = pcall(func, ...)
@@ -211,5 +158,4 @@ function Performance:SafeCall(func, ...)
     return result
 end
 
--- Initialize on load
 Performance:Initialize()

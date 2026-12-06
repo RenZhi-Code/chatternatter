@@ -1,15 +1,6 @@
 local addonName, ChatterNatter = ...
 
---[[
-    SoundNotifications - Sound alerts for whispers, mentions, and channel events
-
-    Features:
-    - Play sound when you receive a whisper
-    - Play sound when your name is mentioned in chat
-    - Play sound for specific channels (guild, raid, party, etc.)
-    - Customizable sounds per event type
-    - Volume control
-]]
+-- Sounds for whispers, mentions and chosen channels
 
 local SoundNotifications = {}
 ChatterNatter:RegisterModule("SoundNotifications", SoundNotifications)
@@ -44,21 +35,14 @@ local myName = UnitName("player")
 local myNameLower = myName and myName:lower()
 
 local function GetSafeText(rawText)
-    if ChatterNatter and ChatterNatter.SafeText and ChatterNatter.SafeText.ToString then
-        return ChatterNatter.SafeText:ToString(rawText)
-    end
-    if rawText == nil then return nil end
-    if type(rawText) == "string" then return rawText end
-    local ok, s = pcall(tostring, rawText)
-    if not ok or s == "" then return nil end
-    return s
+    return ChatterNatter.SafeText:ToString(rawText)
 end
 
 function SoundNotifications:Initialize()
     self:RefreshAll()
 end
 
---- Check if a sound is on cooldown
+-- Check if a sound is on cooldown
 local function IsSoundOnCooldown(soundType)
     if soundCooldowns[soundType] and time() - soundCooldowns[soundType] < COOLDOWN_TIME then
         return true
@@ -66,20 +50,16 @@ local function IsSoundOnCooldown(soundType)
     return false
 end
 
-local function UpdateAdaptiveThrottle()
-    local now = GetTime()
-    local writeIndex = 1
-    for readIndex = 1, #messageTimes do
-        if (now - messageTimes[readIndex]) <= ADAPTIVE_WINDOW then
-            messageTimes[writeIndex] = messageTimes[readIndex]
-            writeIndex = writeIndex + 1
-        end
+-- Only the thresholds 3 and 8 matter; the newest nine timestamps contain
+-- all the information needed, even during arbitrarily large chat bursts.
+local nextMessageTime = 1
+local function UpdateAdaptiveThrottle(now)
+    messageTimes[nextMessageTime] = now
+    nextMessageTime = nextMessageTime % 9 + 1
+    local count = 0
+    for i = 1, #messageTimes do
+        if now - messageTimes[i] <= ADAPTIVE_WINDOW then count = count + 1 end
     end
-    for i = writeIndex, #messageTimes do
-        messageTimes[i] = nil
-    end
-
-    local count = #messageTimes
     if count <= 3 then
         adaptiveThrottle = MIN_THROTTLE
     elseif count <= 8 then
@@ -89,29 +69,24 @@ local function UpdateAdaptiveThrottle()
     end
 end
 
+local function PlayNext()
+    if soundQueueHead > soundQueueTail then
+        soundQueueHead, soundQueueTail = 1, 0
+        isQueueProcessing = false
+        return
+    end
+    local soundID = soundQueue[soundQueueHead]
+    soundQueue[soundQueueHead] = nil
+    soundQueueHead = soundQueueHead + 1
+    pcall(PlaySound, soundID, "Master")
+    C_Timer.After(0.5, PlayNext)
+end
+
 local function ProcessQueue()
     if isQueueProcessing then return end
     isQueueProcessing = true
-
-    local function PlayNext()
-        if soundQueueHead > soundQueueTail then
-            soundQueue = {}
-            soundQueueHead = 1
-            soundQueueTail = 0
-            isQueueProcessing = false
-            return
-        end
-
-        local item = soundQueue[soundQueueHead]
-        soundQueue[soundQueueHead] = nil
-        soundQueueHead = soundQueueHead + 1
-        pcall(PlaySound, item.soundID, "Master")
-        C_Timer.After(0.5, PlayNext)
-    end
-
     PlayNext()
 end
-
 local function EnqueueSound(soundType, soundID)
     if not soundID then return false end
     if IsSoundOnCooldown(soundType) then
@@ -119,12 +94,12 @@ local function EnqueueSound(soundType, soundID)
     end
     soundCooldowns[soundType] = time()
     soundQueueTail = soundQueueTail + 1
-    soundQueue[soundQueueTail] = { soundID = soundID, type = soundType }
+    soundQueue[soundQueueTail] = soundID
     ProcessQueue()
     return true
 end
 
---- Check if text contains player's name
+-- Check if text contains player's name
 local function ContainsPlayerName(text)
     if not text then return false end
 
@@ -147,21 +122,37 @@ local function ContainsPlayerName(text)
     return false
 end
 
---- Get sound ID for event type
+-- Get sound ID for event type
 function SoundNotifications:GetSoundForEvent(eventType)
-    -- Check for custom sound in settings
     if ChatterNatterDB and ChatterNatterDB.customSounds and ChatterNatterDB.customSounds[eventType] then
         return ChatterNatterDB.customSounds[eventType]
     end
 
-    -- Return default
     return DEFAULT_SOUNDS[eventType]
 end
 
---- Handle incoming whisper
+-- "First whisper only": after a whisper from someone, stay quiet for their
+-- next whispers until they have been silent for WHISPER_QUIET seconds.
+local WHISPER_QUIET = 300
+local lastWhisperAt = {}
+
+local function IsFirstWhisper(key)
+    if not ChatterNatter:GetSetting("soundWhisperFirstOnly") then return true end
+    local st = ChatterNatter.SafeText
+    -- Protected sender (12.x instances): can't tell who it is, so play.
+    if key == nil or (st and st:IsSecret(key)) then return true end
+    if type(key) ~= "string" and type(key) ~= "number" then return true end
+    local now = GetTime()
+    local last = lastWhisperAt[key]
+    lastWhisperAt[key] = now
+    return not last or (now - last) > WHISPER_QUIET
+end
+
+-- Handle incoming whisper
 function SoundNotifications:OnWhisperReceived(event, message, sender)
     if not ChatterNatter:GetSetting("enableSoundNotifications") then return end
     if not ChatterNatter:GetSetting("soundOnWhisper") then return end
+    if not IsFirstWhisper(sender) then return end
 
     local soundID = self:GetSoundForEvent("whisper")
     if soundID then
@@ -169,10 +160,13 @@ function SoundNotifications:OnWhisperReceived(event, message, sender)
     end
 end
 
---- Handle incoming Battle.net whisper
-function SoundNotifications:OnBNWhisperReceived(event, message, sender, bnID)
+-- Handle incoming Battle.net whisper
+function SoundNotifications:OnBNWhisperReceived(event, message, sender, ...)
     if not ChatterNatter:GetSetting("enableSoundNotifications") then return end
     if not ChatterNatter:GetSetting("soundOnWhisper") then return end
+    -- Battle.net account ID is event arg 13 (message, sender = args 1-2).
+    local bnID = select(11, ...)
+    if not IsFirstWhisper(bnID ~= nil and bnID or sender) then return end
 
     local soundID = self:GetSoundForEvent("whisper")
     if soundID then
@@ -180,7 +174,7 @@ function SoundNotifications:OnBNWhisperReceived(event, message, sender, bnID)
     end
 end
 
---- Handle chat messages (for mentions and channel sounds)
+-- Handle chat messages (for mentions and channel sounds)
 function SoundNotifications:OnChatMessage(event, message, sender, ...)
     if not ChatterNatter:GetSetting("enableSoundNotifications") then return end
 
@@ -194,10 +188,8 @@ function SoundNotifications:OnChatMessage(event, message, sender, ...)
     end
 
     local now = GetTime()
-    table.insert(messageTimes, now)
-    UpdateAdaptiveThrottle()
+    UpdateAdaptiveThrottle(now)
 
-    -- Check for name mention
     if ChatterNatter:GetSetting("soundOnMention") and ContainsPlayerName(safeMsg) then
         self._lastMentionSound = self._lastMentionSound or 0
         if (now - self._lastMentionSound) >= MENTION_THROTTLE then
@@ -210,7 +202,6 @@ function SoundNotifications:OnChatMessage(event, message, sender, ...)
         return -- Don't play channel sound if we already played mention sound
     end
 
-    -- Check for channel-specific sounds
     if event == "CHAT_MSG_GUILD" and ChatterNatter:GetSetting("soundOnGuild") then
         local soundID = self:GetSoundForEvent("guild")
         if soundID then
@@ -255,7 +246,6 @@ function SoundNotifications:RefreshAll()
         return
     end
 
-    -- Register whisper events
     ChatterNatter:RegisterEventCallback("CHAT_MSG_WHISPER", "SoundNotifications", function(event, ...)
         SoundNotifications:OnWhisperReceived(event, ...)
     end)
@@ -278,34 +268,5 @@ function SoundNotifications:RefreshAll()
         ChatterNatter:RegisterEventCallback(event, "SoundNotifications", function(evt, ...)
             SoundNotifications:OnChatMessage(evt, ...)
         end)
-    end
-end
-
---- Set custom sound for event type
-function SoundNotifications:SetCustomSound(eventType, soundID)
-    if not ChatterNatterDB.customSounds then
-        ChatterNatterDB.customSounds = {}
-    end
-
-    ChatterNatterDB.customSounds[eventType] = soundID
-    print("|cff00ff00ChatterNatter:|r Set custom sound for " .. eventType)
-end
-
---- Reset sound to default
-function SoundNotifications:ResetSound(eventType)
-    if ChatterNatterDB.customSounds then
-        ChatterNatterDB.customSounds[eventType] = nil
-    end
-    print("|cff00ff00ChatterNatter:|r Reset sound for " .. eventType .. " to default")
-end
-
---- Play a test sound
-function SoundNotifications:TestSound(eventType)
-    local soundID = self:GetSoundForEvent(eventType)
-    if soundID then
-        EnqueueSound("test", soundID)
-        print("|cff00ff00ChatterNatter:|r Playing test sound for " .. eventType .. " (Sound ID: " .. soundID .. ")")
-    else
-        print("|cffff0000ChatterNatter:|r No sound configured for " .. eventType)
     end
 end

@@ -16,14 +16,14 @@ local DEFAULT_SOUNDS = {
 -- Sound order for display
 local SOUND_ORDER = {"whisper", "mention", "guild", "party", "raid", "system"}
 
---- Initialize database with default values
+-- Initialize database with default values
 function Customizer:InitializeDatabase()
     if not ChatterNatterDB.customSounds then
         ChatterNatterDB.customSounds = {}
     end
 end
 
---- Create a row for a sound event
+-- Create a row for a sound event
 local function CreateSoundRow(parent, soundData, yOffset, onUpdate)
     local row = CreateFrame("Frame", nil, parent)
     row:SetSize(600, 30)
@@ -72,9 +72,7 @@ local function CreateSoundRow(parent, soundData, yOffset, onUpdate)
     local testBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
     testBtn:SetPoint("LEFT", desc, "RIGHT", 10, 0)
     testBtn:SetSize(60, 22)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(testBtn)
-    end
+    ChatterNatter.UI:StyleSidebarButton(testBtn)
     local testBtnText = testBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     testBtnText:SetPoint("CENTER")
     testBtnText:SetText("Test")
@@ -89,9 +87,7 @@ local function CreateSoundRow(parent, soundData, yOffset, onUpdate)
     local resetBtn = CreateFrame("Button", nil, row, "BackdropTemplate")
     resetBtn:SetPoint("LEFT", testBtn, "RIGHT", 5, 0)
     resetBtn:SetSize(60, 22)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(resetBtn)
-    end
+    ChatterNatter.UI:StyleSidebarButton(resetBtn)
     local resetBtnText = resetBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     resetBtnText:SetPoint("CENTER")
     resetBtnText:SetText("Reset")
@@ -129,7 +125,7 @@ local function CreateSoundRow(parent, soundData, yOffset, onUpdate)
     return row
 end
 
---- Show the customizer window
+-- Show the customizer window
 function Customizer:Show(frame)
     self:InitializeDatabase()
 
@@ -171,7 +167,7 @@ function Customizer:Show(frame)
 
     -- Sound option checkboxes
     local INDENT_X = 30
-    
+
     local soundWhisperCheck = CreateFrame("CheckButton", nil, frame, "ChatConfigCheckButtonTemplate")
     soundWhisperCheck:SetPoint("TOPLEFT", enableCheck, "BOTTOMLEFT", INDENT_X - 10, -5)
     soundWhisperCheck.Text:SetText("Alert on Whisper")
@@ -180,8 +176,16 @@ function Customizer:Show(frame)
         ChatterNatter:SetSetting("soundOnWhisper", self:GetChecked())
     end)
 
+    local soundWhisperFirstCheck = CreateFrame("CheckButton", nil, frame, "ChatConfigCheckButtonTemplate")
+    soundWhisperFirstCheck:SetPoint("TOPLEFT", soundWhisperCheck, "BOTTOMLEFT", 20, -5)
+    soundWhisperFirstCheck.Text:SetText("Only for the first whisper (quiet until they've been silent 5 min)")
+    soundWhisperFirstCheck:SetChecked(ChatterNatter:GetSetting("soundWhisperFirstOnly") == true)
+    soundWhisperFirstCheck:SetScript("OnClick", function(self)
+        ChatterNatter:SetSetting("soundWhisperFirstOnly", self:GetChecked() and true or false)
+    end)
+
     local soundMentionCheck = CreateFrame("CheckButton", nil, frame, "ChatConfigCheckButtonTemplate")
-    soundMentionCheck:SetPoint("TOPLEFT", soundWhisperCheck, "BOTTOMLEFT", 0, -5)
+    soundMentionCheck:SetPoint("TOPLEFT", soundWhisperFirstCheck, "BOTTOMLEFT", -20, -5)
     soundMentionCheck.Text:SetText("Alert when Name Mentioned")
     soundMentionCheck:SetChecked(ChatterNatter:GetSetting("soundOnMention"))
     soundMentionCheck:SetScript("OnClick", function(self)
@@ -237,15 +241,12 @@ function Customizer:Show(frame)
     scrollChild:SetSize(scrollWidth, #SOUND_ORDER * 35)
     scrollFrame:SetScrollChild(scrollChild)
 
-    -- Store row references for updates
     local rows = {}
 
-    -- Update function
     local function updateAll()
         -- Currently nothing to update visually, but keeping pattern consistent
     end
 
-    -- Create sound rows
     local yOffset = -5
     for i, soundId in ipairs(SOUND_ORDER) do
         -- Find sound data
@@ -288,9 +289,7 @@ function Customizer:Show(frame)
     local resetAllBtn = CreateFrame("Button", nil, frame, "BackdropTemplate")
     resetAllBtn:SetPoint("BOTTOM", frame, "BOTTOM", 0, 10)
     resetAllBtn:SetSize(120, 25)
-    if ChatterNatter.UI and ChatterNatter.UI.StyleSidebarButton then
-        ChatterNatter.UI:StyleSidebarButton(resetAllBtn)
-    end
+    ChatterNatter.UI:StyleSidebarButton(resetAllBtn)
     local resetAllBtnText = resetAllBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     resetAllBtnText:SetPoint("CENTER")
     resetAllBtnText:SetText("Reset All")
@@ -304,13 +303,12 @@ function Customizer:Show(frame)
     end)
 end
 
---- Get custom sound for event type
+-- Get custom sound for event type
 function Customizer:GetSoundForEvent(eventType)
     if ChatterNatterDB and ChatterNatterDB.customSounds and ChatterNatterDB.customSounds[eventType] then
         return ChatterNatterDB.customSounds[eventType]
     end
 
-    -- Return default
     for _, sound in ipairs(DEFAULT_SOUNDS) do
         if sound.id == eventType then
             return sound.soundID

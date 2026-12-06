@@ -11,7 +11,6 @@ ChatterNatter.AccountSettings = AccountSettings
 
 -- Settings that should NEVER sync account-wide (always character-specific)
 local CHARACTER_ONLY_SETTINGS = {
-    -- Add any character-specific settings here
 }
 
 -- Check if a setting should be character-only
@@ -24,25 +23,22 @@ local function IsCharacterOnlySetting(key)
     return false
 end
 
---- Initialize account settings
+-- Initialize account settings
 function AccountSettings:Initialize()
-    -- Initialize global database
     ChatterNatterGlobalDB = ChatterNatterGlobalDB or {
         version = 1,
         settings = {}
     }
 
-    -- Initialize character overrides
     if not ChatterNatterDB then
         ChatterNatterDB = {}
     end
     ChatterNatterDB.characterOverrides = ChatterNatterDB.characterOverrides or {}
 end
 
---- Get a setting value
+-- Get a setting value
 -- Priority: Character override > Account-wide > Defaults
 function AccountSettings:GetSetting(key)
-    -- Ensure databases are initialized
     if not ChatterNatterDB then
         ChatterNatterDB = {}
     end
@@ -58,12 +54,10 @@ function AccountSettings:GetSetting(key)
         return ChatterNatterDB[key]
     end
 
-    -- Check for character-specific override
     if ChatterNatterDB.characterOverrides and ChatterNatterDB.characterOverrides[key] ~= nil then
         return ChatterNatterDB.characterOverrides[key]
     end
 
-    -- Check account-wide setting
     if ChatterNatterGlobalDB.settings and ChatterNatterGlobalDB.settings[key] ~= nil then
         return ChatterNatterGlobalDB.settings[key]
     end
@@ -81,10 +75,7 @@ function AccountSettings:GetSetting(key)
     return nil
 end
 
---- Set a setting value
--- @param key The setting key
--- @param value The setting value
--- @param scope "account" (default) or "character"
+-- Set a setting value
 function AccountSettings:SetSetting(key, value, scope)
     scope = scope or "account"
 
@@ -93,7 +84,6 @@ function AccountSettings:SetSetting(key, value, scope)
         scope = "character"
     end
 
-    -- Ensure databases are initialized
     if not ChatterNatterDB then
         ChatterNatterDB = {}
     end
@@ -105,15 +95,13 @@ function AccountSettings:SetSetting(key, value, scope)
     end
 
     if scope == "character" then
-        -- Set as character-specific override
         ChatterNatterDB.characterOverrides = ChatterNatterDB.characterOverrides or {}
         ChatterNatterDB.characterOverrides[key] = value
         ChatterNatterDB[key] = value
     elseif scope == "account" then
-        -- Set account-wide
         ChatterNatterGlobalDB.settings = ChatterNatterGlobalDB.settings or {}
         ChatterNatterGlobalDB.settings[key] = value
-        
+
         -- Remove character override if it exists
         if ChatterNatterDB.characterOverrides and ChatterNatterDB.characterOverrides[key] ~= nil then
             ChatterNatterDB.characterOverrides[key] = nil
@@ -121,7 +109,7 @@ function AccountSettings:SetSetting(key, value, scope)
     end
 end
 
---- Check if account-wide settings are enabled
+-- Check if account-wide settings are enabled
 function AccountSettings:IsAccountWideEnabled()
     if not ChatterNatterGlobalDB then
         return false
@@ -129,8 +117,7 @@ function AccountSettings:IsAccountWideEnabled()
     return ChatterNatterGlobalDB.accountWideEnabled ~= false
 end
 
---- Toggle account-wide settings mode
--- @param enabled Boolean to enable/disable account-wide mode
+-- Toggle account-wide settings mode
 function AccountSettings:ToggleAccountWideSettings(enabled)
     if not ChatterNatterGlobalDB then
         ChatterNatterGlobalDB = {
@@ -141,21 +128,21 @@ function AccountSettings:ToggleAccountWideSettings(enabled)
     ChatterNatterGlobalDB.accountWideEnabled = enabled
 end
 
---- Migrate current character settings to account-wide
+-- Migrate current character settings to account-wide
 function AccountSettings:MigrateToAccountWide()
     if not ChatterNatterDB then
         return
     end
-    
+
     if not ChatterNatterGlobalDB then
         ChatterNatterGlobalDB = {
             version = 1,
             settings = {}
         }
     end
-    
+
     ChatterNatterGlobalDB.settings = ChatterNatterGlobalDB.settings or {}
-    
+
     local migrated = 0
     for key, value in pairs(ChatterNatterDB) do
         if key ~= "characterOverrides" and key ~= "migrated" and not IsCharacterOnlySetting(key) then
@@ -165,12 +152,12 @@ function AccountSettings:MigrateToAccountWide()
             end
         end
     end
-    
+
     ChatterNatterGlobalDB.accountWideEnabled = true
     print("|cff00ff00ChatterNatter|r: Migrated " .. migrated .. " settings to account-wide")
 end
 
---- Reset all account-wide settings
+-- Reset all account-wide settings
 function AccountSettings:ResetAccountWide()
     if ChatterNatterGlobalDB then
         ChatterNatterGlobalDB.settings = {}
@@ -178,7 +165,7 @@ function AccountSettings:ResetAccountWide()
     end
 end
 
---- Reset all character-specific overrides
+-- Reset all character-specific overrides
 function AccountSettings:ResetCharacterOverrides()
     if ChatterNatterDB then
         ChatterNatterDB.characterOverrides = {}

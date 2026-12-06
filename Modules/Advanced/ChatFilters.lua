@@ -6,8 +6,6 @@ local ChatFilters = {}
 ChatterNatter:RegisterModule("ChatFilters", ChatFilters)
 
 local strfind = string.find
-local gsub = string.gsub
-local upper = string.upper
 local ipairs = ipairs
 local tinsert = table.insert
 local GetTime = GetTime
@@ -28,6 +26,10 @@ local HistoryID = {}
 local LAST_CLEANUP = 0
 local CLEANUP_INTERVAL = 300
 
+-- Messages shorter than this are never throttled. Spam is long; "d" / "ok" /
+-- "inv" are not, and blocking those silently eats legitimate conversation.
+local MIN_THROTTLE_LENGTH = 20
+
 local cachedKeywords = nil
 
 local CHAT_EVENTS = {
@@ -43,15 +45,7 @@ local CHAT_EVENTS = {
 }
 
 local function NormalizeText(text)
-    if ChatterNatter and ChatterNatter.SafeText and ChatterNatter.SafeText.NormalizeForMatch then
-        return ChatterNatter.SafeText:NormalizeForMatch(text) or ""
-    end
-    if type(text) ~= "string" then return "" end
-    text = gsub(text, "|c%x%x%x%x%x%x%x%x", "")
-    text = gsub(text, "|r", "")
-    text = gsub(text, "|H.-|h.-|h", "")
-    text = gsub(text, "[%s%p%c]", "")
-    return upper(text)
+    return ChatterNatter.SafeText:NormalizeForMatch(text) or ""
 end
 
 local function GetKeywordText()
@@ -87,26 +81,34 @@ local function ShouldHideSystemSpam(event)
 end
 
 local function IsPlayerAuthor(author)
+    -- PLAYER_NAME is captured at load; re-read it if it was unavailable then.
+    if not PLAYER_NAME then PLAYER_NAME = UnitName("player") end
     if not author or not PLAYER_NAME then return false end
+    -- Patch 12+: author is a secret value in instance/party/raid contexts.
+    -- Comparing it is safe, but a secret can never match a plain string, so
+    -- treat it as "not the player" and let the message through unfiltered.
+    if ChatterNatter.IsSecret(author) then
+        return false
+    end
     return author == PLAYER_NAME
 end
 
 local function GetLineID(...)
-    -- For most chat events, lineID is arg 11. If missing, returns nil.
-    local lineID = select(11, ...)
+    -- CHAT_MSG_* arg 11 is lineID. MessageFilter already consumed msg (arg 1)
+    -- and author (arg 2), so within its `...` the lineID sits at index 9, not
+    -- 11. Reading index 11 returned the wrong field (usually nil), which broke
+    -- the duplicate-suppression guard in ShouldThrottle.
+    local lineID = select(9, ...)
     if type(lineID) == "number" or type(lineID) == "string" then
         return lineID
     end
     return nil
 end
 
-local function ShouldThrottle(msg, lineID)
-    if not ChatterNatter:GetSetting("enableThrottle") then
-        return false
-    end
-
-    local cleanMsg = NormalizeText(msg)
-    if cleanMsg == "" then
+local function ShouldThrottle(cleanMsg, lineID)
+    -- Never throttle short messages. "d", "ok", "lol" and similar legitimately
+    -- repeat within seconds; suppressing them silently swallows real chat.
+    if #cleanMsg < MIN_THROTTLE_LENGTH then
         return false
     end
 
@@ -135,20 +137,7 @@ local function ShouldThrottle(msg, lineID)
     return false
 end
 
-local function ShouldBlockByKeyword(msg)
-    if not ChatterNatter:GetSetting("enableSpamFilter") then
-        return false
-    end
-
-    if not cachedKeywords then
-        ChatFilters:UpdateSpamCache()
-    end
-
-    local cleanMsg = NormalizeText(msg)
-    if cleanMsg == "" then
-        return false
-    end
-
+local function ShouldBlockByKeyword(cleanMsg)
     for i = 1, #cachedKeywords do
         local kw = cachedKeywords[i]
         if kw ~= "" and strfind(cleanMsg, kw, 1, true) then
@@ -172,13 +161,20 @@ local function MessageFilter(self, event, msg, author, ...)
         return false, msg, author, ...
     end
 
-    local lineID = GetLineID(...)
+    local throttle = ChatterNatter:GetSetting("enableThrottle")
+    local spam = ChatterNatter:GetSetting("enableSpamFilter")
+    if spam and not cachedKeywords then ChatFilters:UpdateSpamCache() end
+    spam = spam and #cachedKeywords > 0
+    if not throttle and not spam then return false, msg, author, ... end
 
-    if ShouldThrottle(msg, lineID) then
+    -- Both features use the same normalised text; only build it once.
+    local cleanMsg = NormalizeText(msg)
+    if cleanMsg == "" then return false, msg, author, ... end
+    if throttle and ShouldThrottle(cleanMsg, GetLineID(...)) then
         return true
     end
 
-    if ShouldBlockByKeyword(msg) then
+    if spam and ShouldBlockByKeyword(cleanMsg) then
         return true
     end
 
@@ -187,24 +183,39 @@ end
 
 function ChatFilters:Initialize()
     self:RefreshAll()
+    if not self._restrictionHooked and ChatterNatter.OnChatRestrictionChanged then
+        self._restrictionHooked = true
+        ChatterNatter:OnChatRestrictionChanged(function()
+            ChatFilters:RefreshAll()
+        end)
+    end
 end
 
 function ChatFilters:RefreshAll()
     if not (ChatterNatter and ChatterNatter.GetSetting) then return end
+    -- Profile loads replace the saved keyword text too.
+    cachedKeywords = nil
 
-    -- Patch 12.0+: message event filters taint the chat path and trigger secret/taint errors.
-    if ChatterNatter.VersionCompat and ChatterNatter.VersionCompat.HasSecretValues then
-        return
-    end
+    local addFilter = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter)
+        or ChatFrame_AddMessageEventFilter
+    local removeFilter = (ChatFrameUtil and ChatFrameUtil.RemoveMessageEventFilter)
+        or ChatFrame_RemoveMessageEventFilter
+    if not (addFilter and removeFilter) then return end
 
-    local enabled = ChatterNatter:GetSetting("enableSpamFilter")
+    -- Patch 12.0+ (Retail/Forever): message filters run inside Blizzard's chat
+    -- path. MessageFilter is secret-safe per message, but to keep instance chat
+    -- (where secret payloads occur) fully Blizzard-owned, the filter is only
+    -- registered in the open world. It re-registers on leaving the instance.
+    local restricted = ChatterNatter.IsChatRestricted and ChatterNatter:IsChatRestricted()
+
+    local enabled = (not restricted) and (ChatterNatter:GetSetting("enableSpamFilter")
         or ChatterNatter:GetSetting("enableThrottle")
-        or ChatterNatter:GetSetting("hideSystemSpam")
+        or ChatterNatter:GetSetting("hideSystemSpam"))
 
     for _, evt in ipairs(CHAT_EVENTS) do
-        pcall(ChatFrame_RemoveMessageEventFilter, evt, MessageFilter)
+        pcall(removeFilter, evt, MessageFilter)
         if enabled then
-            pcall(ChatFrame_AddMessageEventFilter, evt, MessageFilter)
+            pcall(addFilter, evt, MessageFilter)
         end
     end
 end

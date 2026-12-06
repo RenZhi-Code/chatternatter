@@ -1,8 +1,8 @@
 local addonName, ChatterNatter = ...
 
---- Scroll-to-Bottom Button Module
+-- Scroll-to-Bottom Button Module
 -- Adds a visible button when scrolled up to quickly return to latest messages
--- Inspired by Chattynator's scroll behavior
+-- Scroll-to-bottom button
 local ScrollToBottom = {}
 ChatterNatter:RegisterModule("ScrollToBottom", ScrollToBottom)
 
@@ -79,17 +79,16 @@ function ScrollToBottom:Initialize()
     end
 end
 
---- Add scroll-to-bottom button to a chat frame
+-- Add scroll-to-bottom button to a chat frame
 function ScrollToBottom:AddScrollButton(chatFrame, frameIndex)
     if not chatFrame or scrollButtons[frameIndex] then
         return -- Already has button
     end
 
-    -- Create the button
     local button = CreateFrame("Button", "ChatterNatter_ScrollToBottomBtn" .. frameIndex, chatFrame)
     button:SetSize(32, 32)
     button:SetPoint("BOTTOMRIGHT", chatFrame, "BOTTOMRIGHT", -8, 8)
-    
+
     -- Use FrameUtils for proper anchoring
     if ChatterNatter.FrameUtils then
         ChatterNatter.FrameUtils:AnchorToChatFrame(button, chatFrame, "BOTTOMRIGHT", "BOTTOMRIGHT", -8, 8, ChatterNatter.Constants.FRAME_LEVEL.BUTTON)
@@ -101,10 +100,9 @@ function ScrollToBottom:AddScrollButton(chatFrame, frameIndex)
         button:SetFrameLevel(chatFrame:GetFrameLevel() + 10)
         button:SetPoint("BOTTOMRIGHT", chatFrame, "BOTTOMRIGHT", -8, 8)
     end
-    
+
     button:Hide() -- Hidden by default
 
-    -- Create texture for down arrow
     local texture = button:CreateTexture(nil, "ARTWORK")
     texture:SetAllPoints()
     texture:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollEnd-Up")
@@ -132,7 +130,6 @@ function ScrollToBottom:AddScrollButton(chatFrame, frameIndex)
             pcall(chatFrame.ScrollBar.SetValue, chatFrame.ScrollBar, minVal)
         end
 
-        -- Hide button immediately
         button:Hide()
     end)
 
@@ -148,19 +145,18 @@ function ScrollToBottom:AddScrollButton(chatFrame, frameIndex)
         GameTooltip:Hide()
     end)
 
-    -- Store button reference
     scrollButtons[frameIndex] = button
 
     -- Hook scroll events to show/hide button
     self:HookScrollEvents(chatFrame, button, frameIndex)
 end
 
---- Hook scroll events to detect when user scrolls up
+-- Hook scroll events to detect when user scrolls up
 function ScrollToBottom:HookScrollEvents(chatFrame, button, frameIndex)
     -- Check if already hooked to avoid duplicate hooks
-    if chatFrame.ChatterNatter_ScrollToBottomHooked then return end
-    chatFrame.ChatterNatter_ScrollToBottomHooked = true
-    
+    if ChatterNatter.GetMark(chatFrame, "ChatterNatter_ScrollToBottomHooked") then return end
+    ChatterNatter.SetMark(chatFrame, "ChatterNatter_ScrollToBottomHooked", true)
+
     -- Use SetScrollOffset hook (works for all chat frame types)
     if chatFrame.SetScrollOffset then
         hooksecurefunc(chatFrame, "SetScrollOffset", function(self)
@@ -178,11 +174,10 @@ function ScrollToBottom:HookScrollEvents(chatFrame, button, frameIndex)
             end
         end)
     end
-    
+
     -- Try to hook ScrollBar if it's a Slider (older WoW versions)
     if chatFrame.ScrollBar then
         local scrollBar = chatFrame.ScrollBar
-        -- Check if it's a Slider with OnValueChanged
         if scrollBar.GetObjectType and scrollBar:GetObjectType() == "Slider" then
             scrollBar:HookScript("OnValueChanged", function(self)
                 if not ChatterNatter:GetSetting("enableScrollToBottom") then
@@ -202,35 +197,41 @@ function ScrollToBottom:HookScrollEvents(chatFrame, button, frameIndex)
         end
     end
 
-    -- Also hook the mouse wheel
-    chatFrame:HookScript("OnMouseWheel", function(self, delta)
+    -- Re-check after any scroll. Hooks the frame's scroll METHODS rather than
+    -- its OnMouseWheel script: on Retail/Forever chat frames have no wheel
+    -- script, and HookScript would create one that scrolls nothing (and stop
+    -- the display engine from installing the real wheel handler). The methods
+    -- run for every input source (wheel, keybinds, scrollbar, buttons).
+    local function RecheckAfterScroll()
         if not ChatterNatter:GetSetting("enableScrollToBottom") then
             button:Hide()
             return
         end
-
-         -- Check if we're scrolled up
-         C_Timer.After(0.1, function()
+        C_Timer.After(0.1, function()
             button:SetShown(not IsChatFrameAtBottom(chatFrame))
-         end)
-     end)
-
-    -- Patch 12+: AddMessage hooks taint the chat path (secret values); skip (button still works via SetScrollOffset / scroll)
-    if not (ChatterNatter.VersionCompat and ChatterNatter.VersionCompat.HasSecretValues) then
-        hooksecurefunc(chatFrame, "AddMessage", function(self, ...)
-            if not ChatterNatter:GetSetting("enableScrollToBottom") then
-                button:Hide()
-                return
-            end
-            local atBottom = IsChatFrameAtBottom(self)
-            if atBottom then
-                button:Hide()
-            end
         end)
     end
+    for _, method in ipairs({ "ScrollUp", "ScrollDown", "PageUp", "PageDown", "ScrollToTop", "ScrollToBottom", "SetScrollOffset" }) do
+        if type(chatFrame[method]) == "function" then
+            hooksecurefunc(chatFrame, method, RecheckAfterScroll)
+        end
+    end
+
+    -- Post-hook: runs after the line is displayed and never reads the message
+    -- text, so it is safe on Patch 12+ (secret value) clients too.
+    ChatterNatter:HookAddMessagePost(chatFrame, function(self, ...)
+        if not ChatterNatter:GetSetting("enableScrollToBottom") then
+            button:Hide()
+            return
+        end
+        local atBottom = IsChatFrameAtBottom(self)
+        if atBottom then
+            button:Hide()
+        end
+    end)
 end
 
---- Show or hide all scroll buttons based on setting
+-- Show or hide all scroll buttons based on setting
 function ScrollToBottom:UpdateVisibility()
     local enabled = ChatterNatter:GetSetting("enableScrollToBottom")
 
@@ -247,7 +248,7 @@ function ScrollToBottom:UpdateVisibility()
     end
 end
 
---- Remove scroll button from a chat frame
+-- Remove scroll button from a chat frame
 function ScrollToBottom:RemoveScrollButton(frameIndex)
     if scrollButtons[frameIndex] then
         scrollButtons[frameIndex]:Hide()
@@ -255,7 +256,7 @@ function ScrollToBottom:RemoveScrollButton(frameIndex)
     end
 end
 
---- Remove all scroll buttons
+-- Remove all scroll buttons
 function ScrollToBottom:RemoveAllButtons()
     for frameIndex in pairs(scrollButtons) do
         self:RemoveScrollButton(frameIndex)
@@ -264,7 +265,7 @@ end
 
 function ScrollToBottom:RefreshAll()
     local enabled = ChatterNatter:GetSetting("enableScrollToBottom")
-    
+
     if enabled then
         -- Re-check all chat frames and ensure buttons are properly anchored
         for i = 1, NUM_CHAT_WINDOWS do
@@ -283,15 +284,12 @@ function ScrollToBottom:RefreshAll()
                         scrollButtons[i]:SetFrameLevel(chatFrame:GetFrameLevel() + 10)
                     end
                 else
-                    -- Create new button if missing
                     self:AddScrollButton(chatFrame, i)
                 end
             end
         end
-        -- Update visibility of existing buttons
         self:UpdateVisibility()
     else
-        -- Hide all buttons
         self:RemoveAllButtons()
     end
 end

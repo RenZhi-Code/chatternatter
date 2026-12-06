@@ -46,6 +46,11 @@ function addon.SimplifyTag(tag)
 end
 
 function addon.ReplaceChannelTags(text)
+    if type(text) ~= "string" then return text end
+    if ChatterNatter and ChatterNatter.IsSecret(text) then
+        return text
+    end
+
     -- Use modular settings system if available, otherwise fallback to legacy
     local tagStyle
     if ChatterNatter and ChatterNatter.GetSetting then
@@ -54,25 +59,40 @@ function addon.ReplaceChannelTags(text)
         local s = ChatterNatter_Settings or addon.DEFAULTS
         tagStyle = s.tagStyle
     end
-    
+
     if not tagStyle or tagStyle == "Default" then
         return text
     end
-    
-    return text:gsub("^(|cffffff00%[%d+%. .-%]|r%s)(%[)(%d*%.?%s*)([^%]]+)(%])", function(timestamp, left, num, tag, right)
-        return timestamp .. left .. num .. tag .. right
-    end):gsub("(%[)(%d*%.?%s*)([^%]]+)(%])", function(left, num, tag, right)
-        if tag:find("|Hplayer:") then
-            return left .. num .. tag .. right
+
+    local result = text:gsub("()(%[)(%d*%.?%s*)([^%]]+)(%])", function(pos, left, num, tag, right)
+        local original = left .. num .. tag .. right
+
+        -- Never touch hyperlink display text (|h[Name]|h). Player names in
+        -- chat/ping lines live here; recolouring them injected a colour code
+        -- inside the link, which breaks rendering and hid the sender's name.
+        -- Channel links (|Hchannel:...|h[2. Trade]|h) are still abbreviated.
+        if pos > 2 and text:sub(pos - 2, pos - 1) == "|h" then
+            local linkType = text:sub(1, pos - 1):match("|H(%a+):[^|]*|h$")
+            if linkType ~= "channel" then
+                return original
+            end
         end
-        
+
+        if tag:find("|H") or tag:find("|A") or tag:find("|T") then
+            return original
+        end
+
         if tag:find("|c%x%x%x%x%x%x%x%x") and tag:find("|r") then
-            return left .. num .. tag .. right
+            return original
         end
-        
+
         local tagKey = addon.SimplifyTag(tag)
+        -- Only rewrite known channel tags, not arbitrary bracketed words.
+        if not (addon.shortTags[tagKey] or addon.tagColors[tagKey]) then
+            return original
+        end
         local color = addon.tagColors[tagKey] or "|cffffffff"
-        
+
         if tagStyle == "Short" then
             local short = addon.shortTags[tagKey] or tagKey
             return color .. "[" .. short .. "]|r"
@@ -80,15 +100,20 @@ function addon.ReplaceChannelTags(text)
             local cleanTag = addon.StripColors(tag)
             return color .. "[" .. cleanTag .. "]|r"
         end
-        return left .. num .. tag .. right
+        return original
     end)
+    return result
 end
 
 -- Strip color codes from inside player hyperlink display names.
--- WoW sometimes sends |Hplayer:...|h[|cffXXXXXXName|r]|h — the embedded color code
+-- WoW sometimes sends |Hplayer:...|h[|cffXXXXXXName|r]|h - the embedded color code
 -- prevents WoW's hyperlink renderer from parsing the link, showing raw |Hplayer: text.
 -- We clean it to |Hplayer:...|h[Name]|h so WoW renders it correctly.
 function addon.SanitizePlayerLinks(text)
+    if type(text) ~= "string" then return text end
+    if ChatterNatter and ChatterNatter.IsSecret(text) then
+        return text
+    end
     return text:gsub("(|Hplayer:[^|]+|h)%[(.-)%](|h)", function(linkData, displayName, closeTag)
         local clean = displayName:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
         return linkData .. "[" .. clean .. "]" .. closeTag
@@ -96,18 +121,43 @@ function addon.SanitizePlayerLinks(text)
 end
 
 function addon.HighlightPlayerNames(text)
+    if type(text) ~= "string" then return text end
+    if ChatterNatter and ChatterNatter.IsSecret(text) then
+        return text
+    end
+
     text = text:gsub("(|Hplayer:([^:]+):([%d%-]+):([%d]+):.-|h)(.-)(|h)", function(link, nameRealm, _, guid, displayText, close)
         local name = nameRealm:match("^([^-]+)")
         local color = "80c0ff"
         local _, class
-        if guid and guid ~= "" then _, class = GetPlayerInfoByGUID(guid) end
-        if not class and name then _, class = UnitClass(name) end
-        if class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class] then
-            color = RAID_CLASS_COLORS[class].colorStr:sub(3)
+
+        -- Patch 12+: guard the GUID/name lookups. A secret value here would
+        -- otherwise be used as a table key in RAID_CLASS_COLORS, which throws
+        -- "table index is secret". pcall keeps a failed lookup from breaking
+        -- the whole message; the name simply falls back to the default colour.
+        local isSecret = ChatterNatter and ChatterNatter.SafeText
+            and ChatterNatter.SafeText.IsSecret
+
+        if guid and guid ~= "" and GetPlayerInfoByGUID then
+            if not (isSecret and ChatterNatter.SafeText:IsSecret(guid)) then
+                local ok, _class = pcall(function() return select(2, GetPlayerInfoByGUID(guid)) end)
+                if ok then class = _class end
+            end
+        end
+        if not class and name and UnitClass then
+            if not (isSecret and ChatterNatter.SafeText:IsSecret(name)) then
+                local ok, _class = pcall(function() return select(2, UnitClass(name)) end)
+                if ok then class = _class end
+            end
+        end
+
+        if class and type(class) == "string" and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class] then
+            local colorStr = RAID_CLASS_COLORS[class].colorStr
+            if type(colorStr) == "string" then
+                color = colorStr:sub(3)
+            end
         end
         return link .. "|cff" .. color .. displayText .. "|r" .. close
     end)
     return text
 end
-
-

@@ -29,15 +29,18 @@ function ChatterNatter:UnregisterEventCallback(event, callbackName)
 end
 
 local function SetupSecretSafeHistoryToken()
-    if not (ChatterNatter.VersionCompat and ChatterNatter.VersionCompat.HasSecretValues) then
-        return
-    end
+    -- Disabled. Replacing Blizzard's ChatHistory_GetToken is itself the kind
+    -- of write that taints the secure chat handler on Midnight-engine clients.
+    -- It only existed to paper over errors caused by the (now removed)
+    -- AddMessage replacement; Blizzard's own version handles secret values
+    -- correctly when nothing upstream is tainted.
+    do return end
 
     if historyTokenWrapped or type(ChatHistory_GetToken) ~= "function" then
         return
     end
 
-    -- Replace Blizzard's implementation with a pcall‑protected variant that
+    -- Replace Blizzard's implementation with a pcall-protected variant that
     -- never propagates errors from string operations on "secret" values.
     local function SafeLowerOrEmpty(v)
         if type(v) ~= "string" then
@@ -133,6 +136,11 @@ local function OnEvent(self, event, ...)
             ChatterNatter.ChatFrameMonitor:Initialize()
         end
 
+        -- Options > AddOns > ChatterNatter (a button that opens our window)
+        if ChatterNatter.UI and ChatterNatter.UI.RegisterWithBlizzardSettings then
+            pcall(ChatterNatter.UI.RegisterWithBlizzardSettings, ChatterNatter.UI)
+        end
+
         print("|cff00ff00ChatterNatter|r version " .. ChatterNatter.version .. " loaded")
 
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -147,13 +155,13 @@ local function OnEvent(self, event, ...)
         end)
 
         ChatterNatter.eventFrame:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        
+
         C_Timer.After(1, function()
             local incompatibleAddons = {
                 "Prat-3.0", "BasicChatMods", "alaChat", "Chatter",
                 "DejaChat", "ls_Glass", "XanChat", "MinimalistChat",
             }
-            
+
             for _, incompatAddon in ipairs(incompatibleAddons) do
                 local isLoaded = false
                 local incompatTitle = incompatAddon
@@ -161,16 +169,21 @@ local function OnEvent(self, event, ...)
                 if C_AddOns and C_AddOns.IsAddOnLoaded then
                     isLoaded = C_AddOns.IsAddOnLoaded(incompatAddon)
                     if isLoaded then
-                        local success, title = pcall(C_AddOns.GetAddOnInfo, C_AddOns, incompatAddon)
-                        if success and title then
+                        -- GetAddOnInfo is a plain function, not a method: passing
+                        -- C_AddOns as arg 1 looks up an addon literally named
+                        -- "C_AddOns". Title is the 2nd return, not the 1st.
+                        local success, _, title = pcall(C_AddOns.GetAddOnInfo, incompatAddon)
+                        if success and title and title ~= "" then
                             incompatTitle = title
                         end
                     end
-                else
-                    isLoaded = IsAddOnLoaded(incompatAddon)
-                    if isLoaded then
-                        local title = GetAddOnMetadata(incompatAddon, "Title")
-                        if title then
+                elseif _G.IsAddOnLoaded then
+                    -- Classic-era clients: these globals were removed from retail
+                    -- in 11.0, so this branch only runs where they still exist.
+                    isLoaded = _G.IsAddOnLoaded(incompatAddon)
+                    if isLoaded and _G.GetAddOnMetadata then
+                        local title = _G.GetAddOnMetadata(incompatAddon, "Title")
+                        if title and title ~= "" then
                             incompatTitle = title
                         end
                     end
@@ -200,7 +213,7 @@ local function OnEvent(self, event, ...)
                 end
             end
         end)
-        
+
         if ChatterNatter.VersionCompat and ChatterNatter.VersionCompat.IsRetail then
             if ChatFrame_AddCommunitiesChannel and hooksecurefunc then
                 hooksecurefunc("ChatFrame_AddCommunitiesChannel", function()
@@ -211,7 +224,7 @@ local function OnEvent(self, event, ...)
                     end
                 end)
             end
-            
+
             if ChatFrame_RemoveCommunitiesChannel and hooksecurefunc then
                 hooksecurefunc("ChatFrame_RemoveCommunitiesChannel", function()
                     if ChatterNatter.ChannelAbbreviations and ChatterNatter.ChannelAbbreviations.RefreshAll then
@@ -221,7 +234,7 @@ local function OnEvent(self, event, ...)
                     end
                 end)
             end
-            
+
             if ChatFrameUtil and ChatFrameUtil.AddCommunitiesChannel and hooksecurefunc then
                 hooksecurefunc(ChatFrameUtil, "AddCommunitiesChannel", function()
                     if ChatterNatter.ChannelAbbreviations and ChatterNatter.ChannelAbbreviations.RefreshAll then
@@ -231,7 +244,7 @@ local function OnEvent(self, event, ...)
                     end
                 end)
             end
-            
+
             if ChatFrameUtil and ChatFrameUtil.RemoveCommunitiesChannel and hooksecurefunc then
                 hooksecurefunc(ChatFrameUtil, "RemoveCommunitiesChannel", function()
                     if ChatterNatter.ChannelAbbreviations and ChatterNatter.ChannelAbbreviations.RefreshAll then
@@ -241,7 +254,7 @@ local function OnEvent(self, event, ...)
                     end
                 end)
             end
-            
+
             if C_ChatInfo and C_ChatInfo.SwapChatChannelsByChannelIndex and hooksecurefunc then
                 hooksecurefunc(C_ChatInfo, "SwapChatChannelsByChannelIndex", function()
                     if ChatterNatter.ChannelAbbreviations and ChatterNatter.ChannelAbbreviations.RefreshAll then

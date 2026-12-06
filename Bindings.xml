@@ -1,0 +1,26 @@
+<Bindings>
+	<Binding name="CHATTERNATTER_SEARCH" header="CHATTERNATTER" category="ADDONS">
+		ChatterNatter_Binding("search")
+	</Binding>
+	<Binding name="CHATTERNATTER_COPY" category="ADDONS">
+		ChatterNatter_Binding("copy")
+	</Binding>
+	<Binding name="CHATTERNATTER_WHISPERS" category="ADDONS">
+		ChatterNatter_Binding("whispers")
+	</Binding>
+	<Binding name="CHATTERNATTER_LOOT" category="ADDONS">
+		ChatterNatter_Binding("loot")
+	</Binding>
+	<Binding name="CHATTERNATTER_BOTTOM" category="ADDONS">
+		ChatterNatter_Binding("bottom")
+	</Binding>
+	<Binding name="CHATTERNATTER_NEXTTAB" category="ADDONS">
+		ChatterNatter_Binding("nexttab")
+	</Binding>
+	<Binding name="CHATTERNATTER_PREVTAB" category="ADDONS">
+		ChatterNatter_Binding("prevtab")
+	</Binding>
+	<Binding name="CHATTERNATTER_SETTINGS" category="ADDONS">
+		ChatterNatter_Binding("settings")
+	</Binding>
+</Bindings>

@@ -1,6 +1,6 @@
 local addonName, ChatterNatter = ...
 
---- Scroll Indicators Module
+-- Scroll Indicators Module
 -- Shows indicator when new messages arrive while scrolled up
 
 local ScrollIndicators = {}
@@ -33,10 +33,9 @@ function ScrollIndicators:EnableScrollIndicators()
 end
 
 function ScrollIndicators:CreateIndicator(chatFrame, frameIndex)
-    -- Create indicator button
     local indicator = CreateFrame("Button", "ChatterNatterScrollIndicator" .. frameIndex, chatFrame)
     indicator:SetSize(150, 24)
-    
+
     -- Use FrameUtils for proper anchoring
     if ChatterNatter.FrameUtils then
         ChatterNatter.FrameUtils:AnchorToChatFrame(indicator, chatFrame, "BOTTOM", "BOTTOM", 0, 5, ChatterNatter.Constants.FRAME_LEVEL.INDICATOR)
@@ -48,22 +47,19 @@ function ScrollIndicators:CreateIndicator(chatFrame, frameIndex)
         indicator:SetFrameStrata(chatFrame:GetFrameStrata())
         indicator:SetFrameLevel(chatFrame:GetFrameLevel() + 10)
     end
-    
+
     indicator:Hide()
 
-    -- Create background
     local bg = indicator:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.7)
 
-    -- Create border
     local border = indicator:CreateTexture(nil, "BORDER")
     border:SetAllPoints()
     border:SetColorTexture(1, 0.8, 0, 1)
     border:SetPoint("TOPLEFT", indicator, "TOPLEFT", 1, -1)
     border:SetPoint("BOTTOMRIGHT", indicator, "BOTTOMRIGHT", -1, 1)
 
-    -- Create text
     local text = indicator:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     text:SetPoint("CENTER")
     text:SetText("New messages below")
@@ -91,7 +87,7 @@ function ScrollIndicators:CreateIndicator(chatFrame, frameIndex)
 end
 
 function ScrollIndicators:HookScrollEvents(chatFrame, frameIndex)
-    if chatFrame.ChatterNatterScrollHooked then return end
+    if ChatterNatter.GetMark(chatFrame, "ChatterNatterScrollHooked") then return end
 
     local indicator = indicators[frameIndex]
     if not indicator then return end
@@ -107,23 +103,23 @@ function ScrollIndicators:HookScrollEvents(chatFrame, frameIndex)
         end)
     end
 
-    -- Patch 12+: AddMessage hooks taint the chat path (secret values); skip
-    if not (ChatterNatter.VersionCompat and ChatterNatter.VersionCompat.HasSecretValues) then
-        hooksecurefunc(chatFrame, "AddMessage", function(self, text, ...)
-            if ChatterNatter:GetSetting("enableScrollIndicators") then
-                local atBottom = self:AtBottom()
-                if not atBottom and text and text ~= "" then
-                    indicator:Show()
-                end
+    -- Post-hook: runs after the line is displayed, so it is safe on Patch 12+
+    -- clients. A secret `text` is never compared/inspected - any non-nil secret
+    -- counts as a real message.
+    ChatterNatter:HookAddMessagePost(chatFrame, function(self, text, ...)
+        if ChatterNatter:GetSetting("enableScrollIndicators") then
+            if text == nil or self:AtBottom() then return end
+            local isSecret = ChatterNatter.IsSecret(text)
+            if isSecret or text ~= "" then
+                indicator:Show()
             end
-        end)
-    end
+        end
+    end)
 
-    chatFrame.ChatterNatterScrollHooked = true
+    ChatterNatter.SetMark(chatFrame, "ChatterNatterScrollHooked", true)
 end
 
 function ScrollIndicators:DisableScrollIndicators()
-    -- Hide all indicators
     for i = 1, NUM_CHAT_WINDOWS do
         if indicators[i] then
             indicators[i]:Hide()
@@ -149,7 +145,6 @@ function ScrollIndicators:RefreshAll()
                         indicators[i]:SetFrameLevel(chatFrame:GetFrameLevel() + 10)
                     end
                 else
-                    -- Create new indicator if missing
                     self:CreateIndicator(chatFrame, i)
                     self:HookScrollEvents(chatFrame, i)
                 end

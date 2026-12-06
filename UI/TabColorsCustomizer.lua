@@ -14,9 +14,22 @@ local SWATCH_X    = 200
 local function EnsureColorPickerFrame()
     if _G.ColorPickerFrame then return _G.ColorPickerFrame end
 
-    local loader = _G.UIParentLoadAddOn or _G.LoadAddOn
+    -- 12.1.0 renamed UIParentLoadAddOn to LoadAddOnWithErrorHandling. Both take
+    -- a single addon-name string. C_AddOns.LoadAddOn is the namespaced form and
+    -- exists across retail and Classic; it is the reliable fallback.
+    -- All are plain functions, so they are called with a dot, never a colon.
+    local loader = _G.LoadAddOnWithErrorHandling
+        or _G.UIParentLoadAddOn
+        or (C_AddOns and C_AddOns.LoadAddOn)
+        or _G.LoadAddOn
+
     if loader then
-        pcall(loader, "Blizzard_ColorPickerFrame")
+        local ok = pcall(loader, "Blizzard_ColorPickerFrame")
+        -- Last resort: if the preferred loader errored (e.g. a signature change
+        -- we did not anticipate), fall back to the namespaced API directly.
+        if not ok and C_AddOns and C_AddOns.LoadAddOn and loader ~= C_AddOns.LoadAddOn then
+            pcall(C_AddOns.LoadAddOn, "Blizzard_ColorPickerFrame")
+        end
     end
 
     return _G.ColorPickerFrame
@@ -30,9 +43,9 @@ end
 --   Some DF builds:      ColorPickerFrame:SetupColorPickerAndOpen(info)
 --   Classic / pre-10.0:  ColorPickerFrame.func / .cancelFunc fields
 --
--- onPreview(r,g,b) — fired live while dragging
--- onAccept(r,g,b)  — fired when the user clicks OK / closes with a colour chosen
--- onCancel(r,g,b)  — fired when the user clicks Cancel; receives the original colour
+-- onPreview(r,g,b) - fired live while dragging
+-- onAccept(r,g,b)  - fired when the user clicks OK / closes with a colour chosen
+-- onCancel(r,g,b)  - fired when the user clicks Cancel; receives the original colour
 local function OpenColorPicker(origR, origG, origB, onPreview, onAccept, onCancel)
     if not ColorPickerFrame then
         EnsureColorPickerFrame()
@@ -137,8 +150,14 @@ local function OpenColorPicker(origR, origG, origB, onPreview, onAccept, onCance
     -- Unknown API: silently do nothing.
 end
 
+-- Shared with other settings pages (e.g. the input box colours).
+UI.OpenColorPicker = OpenColorPicker
+
 -- Apply a colour to tab i's text, or restore default if r is nil.
 local function ApplyTabColor(i, r, g, b)
+    -- Retail/Forever: TabOverlays reads ChatterNatterDB.tabColors itself;
+    -- Blizzard's tab text is never recoloured there.
+    if ChatterNatter.IsSecureChatClient and ChatterNatter:IsSecureChatClient() then return end
     local tab = _G["ChatFrame" .. i .. "Tab"]
     if not tab then return end
     local text = tab.Text or (tab.GetFontString and tab:GetFontString())
@@ -150,13 +169,20 @@ local function ApplyTabColor(i, r, g, b)
     end
 end
 
--- Re-apply all saved tab colours.  Called by MinimalistMode after tab repositioning.
-function ChatterNatter:ApplyTabColors()
-    if not ChatterNatterDB or not ChatterNatterDB.tabColors then return end
-    for i = 1, (NUM_CHAT_WINDOWS or 10) do
-        local c = ChatterNatterDB.tabColors[i]
-        if c then ApplyTabColor(i, c.r, c.g, c.b) end
-    end
+-- Classic clients: Blizzard recolours every tab's text whenever a tab is
+-- selected or alerts (FCFTab_UpdateColors), wiping ours. Re-apply after it.
+-- (Secure clients draw colours on TabOverlays and never touch Blizzard tabs.)
+if not (ChatterNatter.IsSecureChatClient and ChatterNatter:IsSecureChatClient())
+    and type(FCFTab_UpdateColors) == "function" and hooksecurefunc then
+    hooksecurefunc("FCFTab_UpdateColors", function(tab)
+        if not tab or not ChatterNatterDB or not ChatterNatterDB.tabColors then return end
+        local id = tab.GetID and tab:GetID()
+        local c = id and ChatterNatterDB.tabColors[id]
+        if c then
+            local text = tab.Text or (tab.GetFontString and tab:GetFontString())
+            if text then text:SetTextColor(c.r, c.g, c.b) end
+        end
+    end)
 end
 
 local function RebuildRows(container, rowFrames)

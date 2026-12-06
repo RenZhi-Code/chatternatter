@@ -12,22 +12,9 @@ local BUTTON_HEIGHT = 25
 local ROW_HEIGHT    = 25
 local SECTION_GAP   = 20
 
-local function MakeScrollSection(parent)
-    local scrollFrame = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
-    scrollFrame:SetPoint("TOPLEFT", 0, 0)
-    scrollFrame:SetPoint("BOTTOMRIGHT", -20, 0)
+local MakeScrollSection = UI.MakeScrollSection
 
-    local scrollChild = CreateFrame("Frame", nil, scrollFrame)
-    scrollChild:SetSize(scrollFrame:GetWidth() - 20, 1)
-    scrollFrame:SetScrollChild(scrollChild)
-    return scrollFrame, scrollChild
-end
-
-local function NewCheckbox(parent, label)
-    local cb = CreateFrame("CheckButton", nil, parent, "ChatConfigCheckButtonTemplate")
-    cb.Text:SetText(label)
-    return cb
-end
+local NewCheckbox = UI.NewCheckbox
 
 local function SectionTitle(parent, text, yOff)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -36,8 +23,8 @@ local function SectionTitle(parent, text, yOff)
     return fs
 end
 
---- WUI: Scroll Indicators & Scroll-to-Bottom Button
---- Also includes Active Tab Glow (minimalist setting) since minimalist is always on
+-- WUI: Scroll Indicators & Scroll-to-Bottom Button
+-- (Tab glow and mouse-over moved to Tabs > Tab Style.)
 function UI:CreateWUI_Scroll(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yOffset = -10
@@ -50,9 +37,7 @@ function UI:CreateWUI_Scroll(parent)
     scrollCheck:SetChecked(ChatterNatter:GetSetting("enableScrollIndicators"))
     scrollCheck:SetScript("OnClick", function(self)
         ChatterNatter:SetSetting("enableScrollIndicators", self:GetChecked())
-        if ChatterNatter.ScrollIndicators and ChatterNatter.ScrollIndicators.RefreshAll then
-            ChatterNatter.ScrollIndicators:RefreshAll()
-        end
+        ChatterNatter.ScrollIndicators:RefreshAll()
     end)
     yOffset = yOffset - ROW_HEIGHT
 
@@ -65,20 +50,6 @@ function UI:CreateWUI_Scroll(parent)
             ChatterNatter.ScrollToBottom:RefreshAll()
         end
     end)
-    yOffset = yOffset - ROW_HEIGHT - SECTION_GAP
-
-    SectionTitle(scrollChild, "Tab Appearance", yOffset)
-    yOffset = yOffset - ROW_HEIGHT
-
-    local glowCheck = NewCheckbox(scrollChild, "Active Tab Glow")
-    glowCheck:SetPoint("TOPLEFT", CHECKBOX_X, yOffset)
-    glowCheck:SetChecked(ChatterNatter:GetSetting("enableMinimalistTabGlow") ~= false)
-    glowCheck:SetScript("OnClick", function(self)
-        ChatterNatter:SetSetting("enableMinimalistTabGlow", self:GetChecked())
-        if ChatterNatter.MinimalistMode and ChatterNatter.MinimalistMode.UpdateCustomTabBar then
-            ChatterNatter.MinimalistMode:UpdateCustomTabBar()
-        end
-    end)
     yOffset = yOffset - ROW_HEIGHT
 
     scrollChild:SetHeight(math.abs(yOffset) + 20)
@@ -86,10 +57,9 @@ function UI:CreateWUI_Scroll(parent)
     self.settingsControls = self.settingsControls or {}
     self.settingsControls.enableScrollIndicators = scrollCheck
     self.settingsControls.enableScrollToBottom   = scrollToBottomCheck
-    self.settingsControls.minimalistGlowCheck    = glowCheck
 end
 
---- WUI: Resize & Lock Windows
+-- WUI: Resize & Lock Windows
 function UI:CreateWUI_Resize(parent)
     local _, scrollChild = MakeScrollSection(parent)
     local yOffset = -10
@@ -107,7 +77,7 @@ function UI:CreateWUI_Resize(parent)
                 ChatterNatter.ResizableWindows:Initialize()
             end
         end
-        ReloadUI()
+        ChatterNatter:RequestReload("Resize handles change after a reload.")
     end)
     yOffset = yOffset - ROW_HEIGHT
 

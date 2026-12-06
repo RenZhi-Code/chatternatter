@@ -26,16 +26,15 @@ function CallbackRegistry:TriggerEvent(eventName, ...)
     if not eventName or type(eventName) ~= "string" then
         return
     end
-    
+
     local eventCallbacks = rawget(events, eventName)
     if not eventCallbacks or not next(eventCallbacks) then
         return
     end
-    
+
     local oldRecurse = recurseDepth
     recurseDepth = recurseDepth + 1
-    
-    -- Call all registered callbacks
+
     for callbackName, callback in pairs(eventCallbacks) do
         local success, err = pcall(callback, eventName, ...)
         if not success then
@@ -45,9 +44,9 @@ function CallbackRegistry:TriggerEvent(eventName, ...)
             end
         end
     end
-    
+
     recurseDepth = oldRecurse
-    
+
     -- Process any queued registrations
     if recurseDepth == 0 and insertQueue[eventName] then
         for callbackName, callback in pairs(insertQueue[eventName]) do
@@ -60,20 +59,19 @@ function CallbackRegistry:TriggerEvent(eventName, ...)
     end
 end
 
--- Register a callback for an event
 function CallbackRegistry:RegisterCallback(eventName, callbackName, callback)
     if not eventName or type(eventName) ~= "string" then
         return false
     end
-    
+
     if not callbackName or type(callbackName) ~= "string" then
         return false
     end
-    
+
     if not callback or type(callback) ~= "function" then
         return false
     end
-    
+
     -- If we're currently processing callbacks, queue this registration
     if recurseDepth > 0 then
         if not insertQueue[eventName] then
@@ -82,7 +80,7 @@ function CallbackRegistry:RegisterCallback(eventName, callbackName, callback)
         insertQueue[eventName][callbackName] = callback
         return true
     end
-    
+
     -- Normal registration
     if not events[eventName] then
         events[eventName] = {}
@@ -96,19 +94,19 @@ function CallbackRegistry:UnregisterCallback(eventName, callbackName)
     if not eventName or not callbackName then
         return false
     end
-    
+
     local eventCallbacks = rawget(events, eventName)
     if eventCallbacks and eventCallbacks[callbackName] then
         eventCallbacks[callbackName] = nil
         return true
     end
-    
+
     -- Also check insert queue
     if insertQueue[eventName] and insertQueue[eventName][callbackName] then
         insertQueue[eventName][callbackName] = nil
         return true
     end
-    
+
     return false
 end
 
@@ -117,9 +115,9 @@ function CallbackRegistry:UnregisterAllCallbacks(callbackName)
     if not callbackName then
         return false
     end
-    
+
     local unregistered = false
-    
+
     -- Remove from active events
     for eventName, callbacks in pairs(events) do
         if callbacks[callbackName] then
@@ -127,7 +125,7 @@ function CallbackRegistry:UnregisterAllCallbacks(callbackName)
             unregistered = true
         end
     end
-    
+
     -- Remove from insert queue
     for eventName, callbacks in pairs(insertQueue) do
         if callbacks[callbackName] then
@@ -135,7 +133,7 @@ function CallbackRegistry:UnregisterAllCallbacks(callbackName)
             unregistered = true
         end
     end
-    
+
     return unregistered
 end
 
