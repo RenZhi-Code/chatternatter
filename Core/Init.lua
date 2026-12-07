@@ -3,7 +3,7 @@ local addonName, ChatterNatter = ...
 -- ChatterNatter core
 
 ChatterNatter = ChatterNatter or {}
-ChatterNatter.version = "07.12.26"
+ChatterNatter.version = "08.12.26"
 ChatterNatter.addonName = addonName
 
 -- Module registry
