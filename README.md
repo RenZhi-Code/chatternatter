@@ -2,7 +2,7 @@
 
 ChatterNatter tidies up World of Warcraft's chat and lets you decide how it looks and behaves. Type `/cn` to open the settings. The first page is an overview of every feature, showing whether each one is on or off. Click a line to jump straight to its settings.
 
-It runs on Retail, WoW Forever and the Classic versions (Classic Era, TBC, Wrath, Cataclysm and Mists). A few features depend on what the game allows: on Retail and Forever, chat text can only be restyled while ChatterNatter's own chat display is drawing the chat, and the settings tell you when that isn't the case.
+It runs on Retail, WoW Forever and the Classic versions (Classic Era, TBC, Wrath and Mists). A few features depend on what the game allows: on Retail and Forever, chat text can only be restyled while ChatterNatter's own chat display is drawing the chat, and the settings tell you when that isn't the case.
 
 ## Chat
 
