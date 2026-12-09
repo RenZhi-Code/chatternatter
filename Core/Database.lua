@@ -302,6 +302,9 @@ function ChatterNatter:InitializeDatabase()
     if type(ChatterNatterDB.tabColors) ~= "table" then
         ChatterNatterDB.tabColors = {}
     end
+    if type(ChatterNatterDB.tabAlertsOff) ~= "table" then
+        ChatterNatterDB.tabAlertsOff = {}
+    end
 
     -- Apply defaults for missing settings and validate types
     local fixed = 0

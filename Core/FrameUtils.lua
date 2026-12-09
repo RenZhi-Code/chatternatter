@@ -124,6 +124,12 @@ function FrameUtils.SelectedDockFrame()
     return SELECTED_DOCK_FRAME
 end
 
+-- New-message alerts switched off for this window (Tabs > Tab Colours)
+function FrameUtils.AlertsOff(cf)
+    local off = ChatterNatterDB and ChatterNatterDB.tabAlertsOff
+    return (off and cf and cf.GetID and off[cf:GetID()]) == true
+end
+
 -- One physical pixel in this frame's coordinates
 function FrameUtils.OnePixel(frame)
     local _, h = GetPhysicalScreenSize()

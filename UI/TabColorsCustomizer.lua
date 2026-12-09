@@ -10,6 +10,7 @@ local SWATCH_SIZE = 22
 local ROW_HEIGHT  = 32
 local LABEL_X     = 10
 local SWATCH_X    = 200
+local ALERTS_X    = 300
 
 local function EnsureColorPickerFrame()
     if _G.ColorPickerFrame then return _G.ColorPickerFrame end
@@ -290,6 +291,16 @@ local function RebuildRows(container, rowFrames)
             ApplyTabColor(frameIndex, nil)
         end)
 
+        -- unchecked = no flash, highlight or unread count on this tab
+        local alerts = UI.NewCheckbox(row, "")
+        alerts:SetPoint("LEFT", ALERTS_X, 0)
+        alerts:SetChecked(not ChatterNatterDB.tabAlertsOff[frameIndex])
+        alerts:SetScript("OnClick", function(self)
+            ChatterNatterDB.tabAlertsOff[frameIndex] = (not self:GetChecked()) or nil
+            local ub = ChatterNatter.UnreadBadges
+            if ub then ub:Clear(cf) end
+        end)
+
         table.insert(rowFrames, row)
         yOffset = yOffset - ROW_HEIGHT
     end
@@ -312,7 +323,7 @@ function UI:CreateApp_TabColors(parent)
 
     local desc = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-    desc:SetText("Set a custom colour for each chat tab. Click the swatch to pick a colour.")
+    desc:SetText("Set a custom colour for each chat tab. Untick Alerts to stop a tab flashing for new messages.")
     desc:SetTextColor(0.7, 0.7, 0.7)
 
     -- Column headers
@@ -325,6 +336,11 @@ function UI:CreateApp_TabColors(parent)
     hdrColour:SetPoint("TOPLEFT", LABEL_X + SWATCH_X, -54)
     hdrColour:SetText("Colour")
     hdrColour:SetTextColor(0.5, 0.5, 0.5)
+
+    local hdrAlerts = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hdrAlerts:SetPoint("TOPLEFT", LABEL_X + ALERTS_X, -54)
+    hdrAlerts:SetText("Alerts")
+    hdrAlerts:SetTextColor(0.5, 0.5, 0.5)
 
     local sep = scrollChild:CreateTexture(nil, "ARTWORK")
     sep:SetPoint("TOPLEFT",  LABEL_X, -68)

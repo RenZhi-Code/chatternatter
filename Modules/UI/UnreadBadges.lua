@@ -29,6 +29,7 @@ end
 local SelectedFrame = ChatterNatter.FrameUtils.SelectedDockFrame
 
 local IsCombatLog = ChatterNatter.FrameUtils.IsCombatLog
+local AlertsOff = ChatterNatter.FrameUtils.AlertsOff
 
 function UnreadBadges:GetCount(cf)
     return counts[cf] or 0
@@ -108,7 +109,7 @@ local function OnLine(cf)
     if IsCombatLog(cf) then return end
     -- Only docked windows hide behind a tab; a floating window is always seen.
     if cf.isDocked == false then return end
-    if cf == SelectedFrame() then return end
+    if cf == SelectedFrame() or AlertsOff(cf) then return end
     counts[cf] = (counts[cf] or 0) + 1
     UpdateClassic(cf)
 end

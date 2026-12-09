@@ -158,6 +158,7 @@ local function SetVerticalGradient(tex, r, g, b, bottomA, topA)
 end
 
 local SelectedDockFrame = ChatterNatter.FrameUtils.SelectedDockFrame
+local AlertsOff = ChatterNatter.FrameUtils.AlertsOff
 
 -- Is this tab inside Blizzard's dock (the container we fade)?
 local function InDock(tab)
@@ -329,7 +330,8 @@ local function Paint(o)
     end
 
     local isActive = (SelectedDockFrame() == cf)
-    if isActive then unread[cf] = nil end
+    local muted = AlertsOff(cf)
+    if isActive or muted then unread[cf] = nil end
 
     -- New-line detection of our own: has this window's newest stored line
     -- changed since the last tick? Compares only the entry table itself
@@ -355,7 +357,7 @@ local function Paint(o)
     if sigN ~= o.lastSigN or sigFirst ~= o.lastSigFirst or sigLast ~= o.lastSigLast then
         local fresh = o.lastSigN ~= nil
         o.lastSigN, o.lastSigFirst, o.lastSigLast = sigN, sigFirst, sigLast
-        if fresh and sig and not isActive and (C.flashing or C.colorChange)
+        if fresh and sig and not isActive and not muted and (C.flashing or C.colorChange)
             and not C.whispersOnly and GetTime() >= quietUntil
             and not ChatterNatter.restoringHistory then
             unread[cf] = true
@@ -364,10 +366,10 @@ local function Paint(o)
 
     local ub = ChatterNatter.UnreadBadges
     if o.badge and ub then
-        pcall(PaintBadgeFor, o, cf, isActive, ub)
+        pcall(PaintBadgeFor, o, cf, isActive or muted, ub)
     end
     local blizzFlash = tab.glow and tab.glow.IsShown and tab.glow:IsShown()
-    local hasUnread = (not isActive) and (unread[cf] or blizzFlash)
+    local hasUnread = (not isActive) and (not muted) and (unread[cf] or blizzFlash)
 
     local custom = ChatterNatterDB and ChatterNatterDB.tabColors and cf.GetID and ChatterNatterDB.tabColors[cf:GetID()]
 
@@ -711,7 +713,7 @@ end
 
 -- Mark a chat window as having unseen lines (called by TabAlerts).
 function TabOverlays:MarkUnread(chatFrame)
-    if chatFrame and SelectedDockFrame() ~= chatFrame then
+    if chatFrame and SelectedDockFrame() ~= chatFrame and not AlertsOff(chatFrame) then
         unread[chatFrame] = true
     end
 end

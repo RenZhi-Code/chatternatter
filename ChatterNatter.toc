@@ -2,7 +2,7 @@
 ## Title: ChatterNatter
 ## Notes: Clean, minimal chat styling with customization.
 ## Author: RezZhi : EU-Ravencrest
-## Version: 08.12.26
+## Version: 09.12.26
 ## SavedVariables: ChatterNatter_Settings
 ## SavedVariablesPerCharacter: ChatterNatterDB
 ## SavedVariablesPerAccount: ChatterNatterGlobalDB

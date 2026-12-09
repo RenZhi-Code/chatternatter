@@ -22,6 +22,7 @@ local SecureClient = ChatterNatter.IsSecureClient
 local WHISPER_EVENTS = { CHAT_MSG_WHISPER = true, CHAT_MSG_BN_WHISPER = true }
 
 local IsSecret = ChatterNatter.IsSecret
+local AlertsOff = ChatterNatter.FrameUtils.AlertsOff
 
 local function IsWhisperLine(event, r, g, b)
     if type(event) == "string" and not IsSecret(event) then
@@ -68,7 +69,7 @@ function TabAlerts:EnableTabFlashing()
         local chatFrame = _G["ChatFrame" .. i]
         if chatFrame and not chatFrame.ChatterNatter_TabFlashHooked then
             ChatterNatter:HookAddMessagePost(chatFrame, function(self, text, r, g, b)
-                if ChatterNatter:GetSetting("enableTabFlashing") and ShouldAlert(nil, r, g, b) then
+                if ChatterNatter:GetSetting("enableTabFlashing") and ShouldAlert(nil, r, g, b) and not AlertsOff(self) then
                     if SELECTED_CHAT_FRAME ~= self and FCF_StartAlertFlash then
                         pcall(FCF_StartAlertFlash, self)
                     end
@@ -102,7 +103,7 @@ function TabAlerts:EnableTabColorChange()
 
             if not chatFrame.ChatterNatter_TabColorHooked then
                 ChatterNatter:HookAddMessagePost(chatFrame, function(self, text, r, g, b)
-                    if ChatterNatter:GetSetting("enableTabColorChange") and ShouldAlert(nil, r, g, b) then
+                    if ChatterNatter:GetSetting("enableTabColorChange") and ShouldAlert(nil, r, g, b) and not AlertsOff(self) then
                         if SELECTED_CHAT_FRAME ~= self and self.tab then
                             -- Change tab color to bright yellow (with nil check)
                             local tabText = ChatterNatter.FrameUtils and ChatterNatter.FrameUtils:SafeGet(self.tab, "Text") or self.tab.Text

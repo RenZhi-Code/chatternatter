@@ -36,6 +36,7 @@ local PROFILE_SECTIONS = {
     "chatFrameLayouts",
     "customSounds",
     "tabColors",
+    "tabAlertsOff",
 }
 
 -- Settings that describe this character's state, not a preference:
